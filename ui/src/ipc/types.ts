@@ -201,6 +201,10 @@ export interface Settings {
   launchAtLogin: boolean;
   reducedMotion: "system" | "reduce" | "full";
   soundsEnabled: boolean;
+  /** "cloud" uploads each recording to the chosen provider's hosted speech model. */
+  transcriptionEngine: "local" | "cloud";
+  cloudProfileId: string | null;
+  cloudModel: string;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, "schemaVersion">>;
@@ -224,7 +228,7 @@ export interface PermissionStatus {
 
 // ---------- Providers ----------
 
-export type ProviderKind = "openrouter" | "compatible" | "organization" | "local";
+export type ProviderKind = "openrouter" | "groq" | "compatible" | "organization" | "local";
 export type AuthMode = "bearer" | "headers" | "none";
 
 export interface ProviderProfile {

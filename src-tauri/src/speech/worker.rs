@@ -31,6 +31,9 @@ impl SpeechError {
     fn new(code: &str, message: impl Into<String>) -> Self {
         Self { code: code.into(), message: message.into() }
     }
+    pub fn cloud(code: &str, message: impl Into<String>) -> Self {
+        Self::new(code, message)
+    }
     pub fn is_canceled(&self) -> bool {
         self.code == "canceled"
     }

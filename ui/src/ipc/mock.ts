@@ -307,6 +307,9 @@ const state: MockState = {
       launchAtLogin: true,
       reducedMotion: "system",
       soundsEnabled: true,
+      transcriptionEngine: "local",
+      cloudProfileId: null,
+      cloudModel: "whisper-large-v3-turbo",
     },
     permissions,
     engine: setupMode

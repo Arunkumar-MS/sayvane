@@ -47,6 +47,9 @@ impl Default for Settings {
             launch_at_login: false,
             reduced_motion: ReducedMotion::System,
             sounds_enabled: true,
+            transcription_engine: TranscriptionEngine::Local,
+            cloud_profile_id: None,
+            cloud_model: DEFAULT_CLOUD_MODEL.into(),
         }
     }
 }
@@ -190,6 +193,19 @@ pub fn apply_patch(current: &Settings, patch: SettingsPatch) -> Result<Settings,
     if let Some(v) = patch.sounds_enabled {
         s.sounds_enabled = v;
     }
+    if let Some(v) = patch.transcription_engine {
+        s.transcription_engine = v;
+    }
+    if let Some(v) = patch.cloud_profile_id {
+        s.cloud_profile_id = v;
+    }
+    if let Some(v) = patch.cloud_model {
+        let v = v.trim();
+        if v.is_empty() || v.len() > 80 || !v.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:/".contains(c)) {
+            return Err("Enter a valid speech model ID such as whisper-large-v3-turbo.".into());
+        }
+        s.cloud_model = v.to_string();
+    }
     Ok(validate(s))
 }
 
@@ -239,6 +255,30 @@ mod tests {
         let l = load(&f);
         assert_eq!(l.settings, Settings::default());
         assert!(l.warning.is_some());
+    }
+
+    #[test]
+    fn old_settings_files_load_with_local_transcription() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("settings.json");
+        let mut v = serde_json::to_value(Settings::default()).unwrap();
+        let o = v.as_object_mut().unwrap();
+        o.remove("transcriptionEngine");
+        o.remove("cloudProfileId");
+        o.remove("cloudModel");
+        std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
+        let l = load(&f);
+        assert!(l.warning.is_none());
+        assert_eq!(l.settings.transcription_engine, TranscriptionEngine::Local);
+        assert_eq!(l.settings.cloud_model, DEFAULT_CLOUD_MODEL);
+    }
+
+    #[test]
+    fn cloud_model_id_is_validated() {
+        let s = Settings::default();
+        assert!(apply_patch(&s, SettingsPatch { cloud_model: Some("a b; x".into()), ..Default::default() }).is_err());
+        let ok = apply_patch(&s, SettingsPatch { cloud_model: Some("whisper-large-v3".into()), ..Default::default() }).unwrap();
+        assert_eq!(ok.cloud_model, "whisper-large-v3");
     }
 
     #[test]

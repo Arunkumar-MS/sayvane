@@ -39,7 +39,7 @@ hound = "3.5.1"
 # 0.5 line: stable, documented decoding API. Formats verified: WAV, MP3, M4A/AAC, ALAC, FLAC, OGG/Vorbis.
 symphonia = { version = "0.5.5", features = ["mp3", "aac", "isomp4", "alac"] }
 # native-tls uses the OS trust store (Security.framework / SChannel), as required for org gateways.
-reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "json", "http2", "charset", "system-proxy", "stream"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "json", "http2", "charset", "system-proxy", "stream", "multipart"] }
 tokio = { version = "1.54.1", features = ["sync", "time", "rt", "rt-multi-thread", "macros", "fs", "io-util", "net"] }
 url = "2.5.8"
 keyring = "4.2.0"

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronRight, Download, FileUp, Trash2, X, Languages, Cpu } from "lucide-react";
 import { api } from "../../ipc/commands";
-import type { AdvancedRecognition, AudioInput, ModelInfo } from "../../ipc/types";
+import type { AdvancedRecognition, AudioInput, ModelInfo, ProviderProfile } from "../../ipc/types";
 import { attempt, saveSettings, toast, useStore } from "../../state/store";
 import { Button, Callout, Menu, Progress, Row, Section, Segmented, Switch } from "../../components/ui";
 import { formatBytes } from "../../lib/format";
@@ -11,11 +11,97 @@ import { cx } from "../../lib/cx";
 export function DictationTab() {
   return (
     <>
+      <EngineSection />
       <ModelsSection />
       <LanguageSection />
       <InputSection />
       <AdvancedSection />
     </>
+  );
+}
+
+function EngineSection() {
+  const settings = useStore((s) => s.snapshot!.settings);
+  const cloud = settings.transcriptionEngine === "cloud";
+  const [profiles, setProfiles] = useState<ProviderProfile[]>([]);
+  const profileId = useId();
+  const modelId = useId();
+  const [model, setModel] = useState(settings.cloudModel);
+  useEffect(() => setModel(settings.cloudModel), [settings.cloudModel]);
+  useEffect(() => {
+    let live = true;
+    api.listProfiles().then((p) => live && setProfiles(p)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  return (
+    <Section title="Recognition engine" description="Run speech recognition on this computer, or use a hosted Whisper model such as Groq's.">
+      <div className="group">
+        <Row
+          label="Where speech is recognized"
+          description={cloud ? "Recordings are uploaded to your chosen provider." : "Audio never leaves this computer."}
+          control={
+            <Segmented
+              label="Recognition engine"
+              value={settings.transcriptionEngine}
+              onChange={(v) => void saveSettings({ transcriptionEngine: v })}
+              options={[
+                { value: "local", label: "On this computer" },
+                { value: "cloud", label: "Cloud (Whisper)" },
+              ]}
+            />
+          }
+        />
+        {cloud && (
+          <>
+            <Row
+              label="Provider"
+              htmlFor={profileId}
+              description="Uses the API key saved for this provider. Add Groq under AI polish."
+              control={
+                <select id={profileId} className="select select-md" value={settings.cloudProfileId ?? ""} onChange={(e) => void saveSettings({ cloudProfileId: e.target.value || null })}>
+                  <option value="">Choose a provider…</option>
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              }
+            />
+            <Row
+              label="Speech model"
+              htmlFor={modelId}
+              description="whisper-large-v3-turbo is fastest; whisper-large-v3 is the most accurate and can translate."
+              control={
+                <input
+                  id={modelId}
+                  className="input"
+                  list={`${modelId}-list`}
+                  value={model}
+                  spellCheck={false}
+                  onChange={(e) => setModel(e.target.value)}
+                  onBlur={() => {
+                    if (model !== settings.cloudModel) void saveSettings({ cloudModel: model });
+                  }}
+                />
+              }
+            />
+            <datalist id={`${modelId}-list`}>
+              <option value="whisper-large-v3-turbo" />
+              <option value="whisper-large-v3" />
+            </datalist>
+            <div className="row-callout">
+              <Callout tone="warning" title="Your voice leaves this computer">
+                Each recording is sent to the selected provider for transcription. If you're offline or your free quota runs out, Sayvane falls back to the on-device model below (install one to enable this). Choose "On this computer" to keep audio private.
+              </Callout>
+            </div>
+          </>
+        )}
+      </div>
+    </Section>
   );
 }
 
@@ -169,14 +255,15 @@ function LanguageSection() {
   const settings = useStore((s) => s.snapshot!.settings);
   const models = useStore((s) => s.models);
   const model = models.find((m) => m.id === settings.modelId);
-  const canTranslate = model ? model.canTranslate : true;
+  const cloud = settings.transcriptionEngine === "cloud";
+  const canTranslate = cloud || (model ? model.canTranslate : true);
   const langId = useId();
   const hintsId = useId();
   const [hints, setHints] = useState(settings.vocabularyHints);
   useEffect(() => setHints(settings.vocabularyHints), [settings.vocabularyHints]);
 
   const translateConflict = settings.task === "translate" && !canTranslate;
-  const englishOnly = model && !model.multilingual;
+  const englishOnly = !cloud && model && !model.multilingual;
 
   return (
     <Section title="Language & output">
@@ -241,7 +328,7 @@ function LanguageSection() {
             <label className="row-label" htmlFor={hintsId}>
               Vocabulary hints
             </label>
-            <div className="row-desc">Names, product terms, or jargon you use often, separated by commas. Stays on this computer.</div>
+            <div className="row-desc">Names, product terms, or jargon you use often, separated by commas. {cloud ? "Sent with the recording to your cloud provider." : "Stays on this computer."}</div>
             <textarea
               id={hintsId}
               className="textarea hints"

@@ -399,6 +399,29 @@ pub struct Settings {
     pub launch_at_login: bool,
     pub reduced_motion: ReducedMotion,
     pub sounds_enabled: bool,
+    /// Where speech is recognized. `Cloud` uploads the recording to the chosen provider.
+    #[serde(default)]
+    pub transcription_engine: TranscriptionEngine,
+    /// Provider profile used for cloud transcription (its key is reused).
+    #[serde(default)]
+    pub cloud_profile_id: Option<String>,
+    /// Hosted speech model, e.g. `whisper-large-v3-turbo`.
+    #[serde(default = "default_cloud_model")]
+    pub cloud_model: String,
+}
+
+pub const DEFAULT_CLOUD_MODEL: &str = "whisper-large-v3-turbo";
+
+fn default_cloud_model() -> String {
+    DEFAULT_CLOUD_MODEL.into()
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TranscriptionEngine {
+    #[default]
+    Local,
+    Cloud,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -421,6 +444,10 @@ pub struct SettingsPatch {
     pub launch_at_login: Option<bool>,
     pub reduced_motion: Option<ReducedMotion>,
     pub sounds_enabled: Option<bool>,
+    pub transcription_engine: Option<TranscriptionEngine>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub cloud_profile_id: Option<Option<String>>,
+    pub cloud_model: Option<String>,
 }
 
 /// Distinguishes a missing field (no change) from an explicit `null` (clear the value).
@@ -474,6 +501,7 @@ pub struct PermissionStatus {
 #[serde(rename_all = "camelCase")]
 pub enum ProviderKind {
     Openrouter,
+    Groq,
     Compatible,
     Organization,
     Local,
@@ -621,6 +649,8 @@ mod tests {
         assert_eq!(enum_to_str(&AudioState::RemovedByRetention), "removedByRetention");
         assert_eq!(enum_from_str::<ProcessingState>("noSpeech"), Some(ProcessingState::NoSpeech));
         assert_eq!(enum_to_str(&ProviderKind::Openrouter), "openrouter");
+        assert_eq!(enum_to_str(&ProviderKind::Groq), "groq");
+        assert_eq!(enum_to_str(&TranscriptionEngine::Cloud), "cloud");
     }
 
     #[test]

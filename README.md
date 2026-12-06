@@ -134,6 +134,7 @@ open **Settings › AI Polish**, add a provider, save its key, and pick a model:
 | Provider | Base URL | Notes |
 | --- | --- | --- |
 | OpenRouter | `https://openrouter.ai/api/v1` | Hundreds of models, one key |
+| Groq | `https://api.groq.com/openai/v1` | Fast hosted models; also Whisper (`whisper-large-v3-turbo`) for optional cloud transcription. If offline or out of free quota, Sayvane falls back to the local model |
 | Any OpenAI-compatible API | your URL | Bearer key or custom headers |
 | Organization gateway | your URL | Uses your system's certificate trust |
 | Local server (Ollama, LM Studio…) | `http://127.0.0.1:11434/v1` | No cloud account needed |
