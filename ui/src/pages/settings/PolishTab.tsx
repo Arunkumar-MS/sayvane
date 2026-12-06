@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { Building2, CircleCheck, CircleAlert, KeyRound, Plug, Plus, RefreshCw, Server, Sparkles, Trash2, X, Globe, ShieldCheck } from "lucide-react";
+import { Building2, CircleCheck, CircleAlert, KeyRound, Plug, Plus, RefreshCw, Server, Sparkles, Trash2, X, Globe, ShieldCheck, Zap } from "lucide-react";
 import { api } from "../../ipc/commands";
 import type { AuthMode, ConnectionResult, CredentialStatus, ModelSummary, ProviderKind, ProviderProfile } from "../../ipc/types";
 import { attempt, errorText, setPolishEnabled, store, toast, useStore } from "../../state/store";
@@ -8,6 +8,7 @@ import { cx } from "../../lib/cx";
 
 const PRESETS: Record<ProviderKind, { label: string; baseUrl: string; authMode: AuthMode; hint: string }> = {
   openrouter: { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", authMode: "bearer", hint: "Many models with one API key" },
+  groq: { label: "Groq", baseUrl: "https://api.groq.com/openai/v1", authMode: "bearer", hint: "Very fast hosted models, plus Whisper speech recognition" },
   compatible: { label: "Custom compatible API", baseUrl: "", authMode: "bearer", hint: "Any chat-completions compatible endpoint" },
   organization: { label: "Organization gateway", baseUrl: "", authMode: "bearer", hint: "Your company's internal gateway" },
   local: { label: "Local server", baseUrl: "http://127.0.0.1:11434/v1", authMode: "none", hint: "A model server running on this computer" },
@@ -15,6 +16,7 @@ const PRESETS: Record<ProviderKind, { label: string; baseUrl: string; authMode: 
 
 function KindIcon({ kind, size = 15 }: { kind: ProviderKind; size?: number }) {
   if (kind === "openrouter") return <Globe size={size} aria-hidden />;
+  if (kind === "groq") return <Zap size={size} aria-hidden />;
   if (kind === "organization") return <Building2 size={size} aria-hidden />;
   if (kind === "local") return <Server size={size} aria-hidden />;
   return <Plug size={size} aria-hidden />;
@@ -140,7 +142,7 @@ export function PolishTab() {
             <Sparkles size={18} aria-hidden />
             <div>
               <div className="row-label">No providers yet</div>
-              <div className="row-desc">Add OpenRouter, a compatible API, your organization's gateway, or a model server running locally.</div>
+              <div className="row-desc">Add Groq, OpenRouter, a compatible API, your organization's gateway, or a model server running locally.</div>
             </div>
           </div>
         ) : (

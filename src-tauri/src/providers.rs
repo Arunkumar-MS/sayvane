@@ -20,8 +20,11 @@ the finished text.";
 
 /// Request budget. Larger transcripts skip polishing visibly instead of being truncated.
 pub const MAX_TRANSCRIPT_CHARS: usize = 24_000;
+pub const GROQ_BASE_URL: &str = "https://api.groq.com/openai/v1";
 pub const DEFAULT_TIMEOUT_MS: u64 = 15_000;
 pub const MAX_TIMEOUT_MS: u64 = 60_000;
+/// Groq's free tier accepts files up to 25 MB; stay under it.
+const MAX_UPLOAD_BYTES: usize = 24 * 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -165,6 +168,7 @@ impl ProfileStore {
 pub fn preset(kind: ProviderKind) -> ProviderProfile {
     let (label, base, auth) = match kind {
         ProviderKind::Openrouter => ("OpenRouter", "https://openrouter.ai/api/v1", AuthMode::Bearer),
+        ProviderKind::Groq => ("Groq", GROQ_BASE_URL, AuthMode::Bearer),
         ProviderKind::Compatible => ("Custom compatible API", "https://", AuthMode::Bearer),
         ProviderKind::Organization => ("Organization gateway", "https://", AuthMode::Bearer),
         ProviderKind::Local => ("Local server", "http://127.0.0.1:11434/v1", AuthMode::None),
@@ -458,6 +462,106 @@ pub async fn polish(
     tokio::time::timeout(deadline, fut).await.map_err(|_| ProviderError::Timeout)?
 }
 
+/// Result of hosted speech recognition (OpenAI-compatible `audio/transcriptions`).
+#[derive(Debug, Clone)]
+pub struct CloudTranscript {
+    pub text: String,
+    pub language: Option<String>,
+    pub segments: Vec<crate::ipc_types::Segment>,
+    pub duration_seconds: f64,
+    pub raw: serde_json::Value,
+}
+
+pub struct CloudTranscribeJob<'a> {
+    pub profile: &'a ProviderProfile,
+    pub model: &'a str,
+    pub wav_path: &'a Path,
+    pub language: Option<&'a str>,
+    pub translate: bool,
+    pub prompt: &'a str,
+    pub deadline: Duration,
+}
+
+/// Parses a `verbose_json` transcription response.
+pub fn parse_transcription(body: &str) -> Result<CloudTranscript, ProviderError> {
+    let v: serde_json::Value = serde_json::from_str(body).map_err(|_| ProviderError::InvalidResponse)?;
+    if let Some(err) = v.get("error").filter(|e| !e.is_null()) {
+        let msg = err["message"].as_str().or(err.as_str()).unwrap_or("unknown error");
+        return Err(ProviderError::Provider(msg.chars().take(200).collect()));
+    }
+    let text = v["text"].as_str().ok_or(ProviderError::InvalidResponse)?.trim().to_string();
+    let segments = v["segments"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .enumerate()
+                .filter_map(|(i, s)| {
+                    Some(crate::ipc_types::Segment {
+                        id: s["id"].as_i64().unwrap_or(i as i64),
+                        start: s["start"].as_f64()?,
+                        end: s["end"].as_f64()?,
+                        text: s["text"].as_str()?.trim().to_string(),
+                        words: None,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(CloudTranscript {
+        text,
+        language: v["language"].as_str().map(str::to_owned),
+        segments,
+        duration_seconds: v["duration"].as_f64().unwrap_or(0.0),
+        raw: v,
+    })
+}
+
+/// Uploads a 16 kHz mono WAV to the provider's speech endpoint. The caller must have
+/// the user's explicit opt-in: unlike polishing, this sends audio, not text.
+pub async fn transcribe(
+    client: &reqwest::Client,
+    store: &ProfileStore,
+    vault: &dyn SecretStore,
+    job: CloudTranscribeJob<'_>,
+) -> Result<CloudTranscript, ProviderError> {
+    let p = job.profile;
+    validate_base_url(&p.base_url, p.kind)?;
+    let path = if job.translate { "audio/translations" } else { "audio/transcriptions" };
+    let url = join_url(&p.base_url, path)?;
+    let headers = auth_headers(store, p, vault)?;
+    let bytes = tokio::fs::read(job.wav_path)
+        .await
+        .map_err(|e| ProviderError::Connection(format!("could not read the recording: {e}")))?;
+    if bytes.len() > MAX_UPLOAD_BYTES {
+        return Err(ProviderError::TooLarge);
+    }
+    let file = reqwest::multipart::Part::bytes(bytes)
+        .file_name("audio.wav")
+        .mime_str("audio/wav")
+        .map_err(|_| ProviderError::InvalidResponse)?;
+    let mut form = reqwest::multipart::Form::new()
+        .part("file", file)
+        .text("model", job.model.to_string())
+        .text("response_format", "verbose_json")
+        .text("temperature", "0");
+    if let Some(lang) = job.language.filter(|l| !l.is_empty() && !job.translate) {
+        // Whisper APIs take ISO-639-1; drop a region suffix such as pt-BR.
+        form = form.text("language", lang.split('-').next().unwrap_or(lang).to_ascii_lowercase());
+    }
+    if !job.prompt.is_empty() {
+        form = form.text("prompt", job.prompt.chars().take(800).collect::<String>());
+    }
+    let fut = async {
+        let resp = client.post(url).headers(headers).multipart(form).send().await.map_err(map_reqwest)?;
+        let (status, body) = read_bounded(resp).await?;
+        if !(200..300).contains(&status) {
+            return Err(map_status(status, &body));
+        }
+        parse_transcription(&body)
+    };
+    tokio::time::timeout(job.deadline, fut).await.map_err(|_| ProviderError::Timeout)?
+}
+
 pub async fn list_models(
     client: &reqwest::Client,
     store: &ProfileStore,
@@ -484,9 +588,11 @@ pub async fn list_models(
                 Some(ModelSummary {
                     id: m["id"].as_str()?.to_string(),
                     name: m["name"].as_str().map(str::to_owned),
-                    context_length: m["context_length"].as_u64(),
+                    context_length: m["context_length"].as_u64().or(m["context_window"].as_u64()),
                 })
             })
+            // Speech models cannot polish text; keep them out of the chat model list.
+            .filter(|m| !m.id.contains("whisper"))
             .collect();
         out.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(out)
@@ -537,6 +643,29 @@ mod tests {
         assert_eq!(join_url("https://x.test/api/v1/", "/models").unwrap().as_str(), "https://x.test/api/v1/models");
         assert!(join_url("https://x.test", "../secrets").is_err());
         assert!(join_url("https://x.test", "https://evil.test/x").is_err());
+    }
+
+    #[test]
+    fn groq_preset_uses_openai_compatible_base() {
+        let p = preset(ProviderKind::Groq);
+        assert_eq!(p.base_url, "https://api.groq.com/openai/v1");
+        assert_eq!(
+            join_url(&p.base_url, "audio/transcriptions").unwrap().as_str(),
+            "https://api.groq.com/openai/v1/audio/transcriptions"
+        );
+        assert!(validate_base_url(&p.base_url, p.kind).is_ok());
+    }
+
+    #[test]
+    fn parses_verbose_transcription() {
+        let body = r#"{"text":" Hello there. ","language":"english","duration":2.5,
+            "segments":[{"id":0,"start":0.0,"end":2.4,"text":" Hello there."}]}"#;
+        let t = parse_transcription(body).unwrap();
+        assert_eq!(t.text, "Hello there.");
+        assert_eq!(t.segments.len(), 1);
+        assert_eq!(t.segments[0].text, "Hello there.");
+        assert!(parse_transcription("not json").is_err());
+        assert!(matches!(parse_transcription(r#"{"error":{"message":"bad"}}"#), Err(ProviderError::Provider(_))));
     }
 
     #[test]

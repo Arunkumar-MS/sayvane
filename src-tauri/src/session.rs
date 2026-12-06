@@ -567,19 +567,40 @@ impl Core {
             row.error_message = Some(msg.into());
             self.save_row(row);
         };
-        let Some(model_path) = self.models.path_if_installed(&snapshot.model_id) else {
-            let msg = "No speech model is installed. Install one in Settings; the recording is saved for Recover.";
-            fail(row, "model_missing", msg);
-            finish_attempt("failed", Some("model_missing"));
-            self.emit(AppEvent::Navigate { page: Page::Settings });
-            return Err("Install a speech model. Your recording is saved".into());
+        let cloud = snapshot.transcription_engine == TranscriptionEngine::Cloud;
+        let cloud_profile = if cloud {
+            let found = snapshot.cloud_profile_id.as_deref().and_then(|id| self.profiles.lock().get(id).cloned());
+            if found.is_none() {
+                let msg = "Cloud transcription needs a provider. Choose one in Settings; the recording is saved for Recover.";
+                fail(row, "provider_not_configured", msg);
+                finish_attempt("failed", Some("provider_not_configured"));
+                self.emit(AppEvent::Navigate { page: Page::Settings });
+                return Err("Choose a cloud speech provider. Your recording is saved".into());
+            }
+            found
+        } else {
+            None
         };
-        if snapshot.task == Task::Translate && !crate::speech::models::find(&snapshot.model_id).is_some_and(|m| m.can_translate) {
-            let msg = "The selected model cannot translate. Choose a translation-capable model or switch output to original language.";
-            fail(row, "incompatible_model", msg);
-            finish_attempt("failed", Some("incompatible_model"));
-            return Err(msg.into());
-        }
+        // Cloud mode keeps the local model as a fallback when the provider is unreachable
+        // or out of quota.
+        let model_path = if cloud {
+            self.models.path_if_installed(&snapshot.model_id).unwrap_or_default()
+        } else {
+            let Some(model_path) = self.models.path_if_installed(&snapshot.model_id) else {
+                let msg = "No speech model is installed. Install one in Settings; the recording is saved for Recover.";
+                fail(row, "model_missing", msg);
+                finish_attempt("failed", Some("model_missing"));
+                self.emit(AppEvent::Navigate { page: Page::Settings });
+                return Err("Install a speech model. Your recording is saved".into());
+            };
+            if snapshot.task == Task::Translate && !crate::speech::models::find(&snapshot.model_id).is_some_and(|m| m.can_translate) {
+                let msg = "The selected model cannot translate. Choose a translation-capable model or switch output to original language.";
+                fail(row, "incompatible_model", msg);
+                finish_attempt("failed", Some("incompatible_model"));
+                return Err(msg.into());
+            }
+            model_path
+        };
         let Some(audio_path) = row.audio_relative_path.as_deref().and_then(|p| self.paths.resolve_recording(p)) else {
             fail(row, "audio_missing", "No recording is available.");
             finish_attempt("failed", Some("audio_missing"));
@@ -592,19 +613,35 @@ impl Core {
             return Err(e);
         }
         row.processing_state = ProcessingState::Transcribing;
-        row.model_id = snapshot.model_id.clone();
+        row.model_id = if cloud { snapshot.cloud_model.clone() } else { snapshot.model_id.clone() };
         row.requested_task = enum_to_str(&snapshot.task);
         self.save_row(row);
         self.set_engine(EngineState::Busy, None);
-        let job = SpeechJob {
-            job_id: job_id.into(),
-            generation: gen,
-            model_path,
-            audio_path: work.clone(),
-            options: speech_options(snapshot, file_profile),
-            deadline: if file_profile { crate::speech::worker::FILE_DEADLINE } else { LIVE_DEADLINE },
+        let deadline = if file_profile { crate::speech::worker::FILE_DEADLINE } else { LIVE_DEADLINE };
+        let run_local = |model_path: std::path::PathBuf| {
+            let job = SpeechJob {
+                job_id: job_id.into(),
+                generation: gen,
+                model_path,
+                audio_path: work.clone(),
+                options: speech_options(snapshot, file_profile),
+                deadline,
+            };
+            self.speech.transcribe(&job)
         };
-        let result = self.speech.transcribe(&job);
+        let mut used_fallback = false;
+        let result = if let Some(profile) = &cloud_profile {
+            match self.cloud_transcribe(profile, snapshot, &work, deadline) {
+                Err(e) if cloud_fallback_code(&e.code) && !model_path.as_os_str().is_empty() && self.is_current(gen) => {
+                    log::info!("cloud transcription unavailable ({}); using the local model", e.code);
+                    used_fallback = true;
+                    run_local(model_path.clone())
+                }
+                other => other,
+            }
+        } else {
+            run_local(model_path)
+        };
         let _ = std::fs::remove_file(&work);
         self.set_engine(EngineState::Ready, None);
         match result {
@@ -616,7 +653,14 @@ impl Core {
                 row.detected_language = r.language.clone();
                 row.segments_json = serde_json::to_string(&r.segments).ok();
                 row.raw_result_json = Some(r.raw.to_string());
-                row.model_revision = Some(crate::speech::models::manifest().engine_version.clone());
+                if used_fallback {
+                    row.model_id = snapshot.model_id.clone();
+                }
+                row.model_revision = Some(if cloud && !used_fallback {
+                    format!("cloud:{}", snapshot.cloud_model)
+                } else {
+                    crate::speech::models::manifest().engine_version.clone()
+                });
                 row.processing_state = if r.text.trim().is_empty() { ProcessingState::NoSpeech } else { ProcessingState::Polishing };
                 if row.processing_state == ProcessingState::NoSpeech {
                     row.error_code = None;
@@ -640,6 +684,40 @@ impl Core {
                 finish_attempt(if e.is_canceled() { "canceled" } else { "failed" }, Some(&code));
                 Err(if e.is_canceled() { "Canceled".into() } else { format!("Transcription failed: {}", e.message) })
             }
+        }
+    }
+
+    /// Uploads the work WAV to the chosen provider's hosted speech model.
+    fn cloud_transcribe(
+        &self,
+        profile: &ProviderProfile,
+        snapshot: &Settings,
+        wav: &std::path::Path,
+        deadline: Duration,
+    ) -> Result<crate::speech::worker::RecognitionResult, crate::speech::worker::SpeechError> {
+        let store = self.profiles.lock().clone();
+        let client = self.http.clone();
+        let vault = &self.vault;
+        let job = crate::providers::CloudTranscribeJob {
+            profile,
+            model: &snapshot.cloud_model,
+            wav_path: wav,
+            language: snapshot.language.as_deref(),
+            translate: snapshot.task == Task::Translate,
+            prompt: snapshot.vocabulary_hints.trim(),
+            deadline,
+        };
+        let r = tauri::async_runtime::block_on(crate::providers::transcribe(&client, &store, vault, job));
+        match r {
+            Ok(t) => Ok(crate::speech::worker::RecognitionResult {
+                text: t.text,
+                language: t.language,
+                segments: t.segments,
+                duration_seconds: t.duration_seconds,
+                backend: "cloud".into(),
+                raw: t.raw,
+            }),
+            Err(e) => Err(crate::speech::worker::SpeechError::cloud(e.code(), crate::providers::describe(&e))),
         }
     }
 
@@ -779,6 +857,16 @@ impl Core {
     }
 }
 
+/// Failures where the hosted engine cannot help right now but the local one can:
+/// offline, timed out, rate limit / free quota used up, provider outage, or a recording
+/// too large to upload. Bad credentials are not included, so a wrong key stays visible.
+pub fn cloud_fallback_code(code: &str) -> bool {
+    matches!(
+        code,
+        "provider_connection" | "provider_throttled" | "provider_timeout" | "provider_error" | "transcript_too_large"
+    )
+}
+
 pub fn speech_options(s: &Settings, file_profile: bool) -> serde_json::Value {
     let a = &s.advanced;
     let beam = if file_profile { a.beam_size.or(Some(5)) } else { a.beam_size };
@@ -806,6 +894,14 @@ pub fn core_ref(c: &CoreRef) -> &Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_fallback_covers_offline_and_quota_but_not_bad_keys() {
+        assert!(cloud_fallback_code("provider_connection"));
+        assert!(cloud_fallback_code("provider_throttled"));
+        assert!(!cloud_fallback_code("provider_auth"));
+        assert!(!cloud_fallback_code("provider_not_configured"));
+    }
 
     #[test]
     fn live_dictation_uses_greedy_without_timestamps() {
