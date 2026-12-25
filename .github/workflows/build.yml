@@ -24,28 +24,9 @@ env:
   MACOSX_DEPLOYMENT_TARGET: "13.0"
 
 jobs:
+  # On Windows because those machines are always free; GitHub often runs out of Macs.
   test:
     name: Tests
-    runs-on: macos-15
-    timeout-minutes: 20
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-        with:
-          target: aarch64-apple-darwin
-          cache-key: test
-          test-model: "true"
-      - run: pnpm test
-      - run: pnpm build
-      - run: cargo test --locked
-        working-directory: src-tauri
-
-  # Pull requests do not build installers, so make sure the Windows code still compiles.
-  windows-check:
-    name: Windows compiles
-    if: github.event_name == 'pull_request'
     runs-on: windows-2022
     timeout-minutes: 20
     env:
@@ -55,19 +36,47 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          target: x86_64-pc-windows-msvc
+          cache-key: test
+          test-model: "true"
+      - run: pnpm test
+      - run: pnpm build
+      - run: cargo test --locked
+        working-directory: src-tauri
+
+  # Pull requests do not build installers, so make sure the other systems still compile.
+  compiles:
+    name: ${{ matrix.name }}
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac compiles, runner: macos-15-intel, target: aarch64-apple-darwin }
+          - { name: Windows 32-bit compiles, runner: windows-2022, target: i686-pc-windows-msvc, exe: .exe }
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
       - run: |
-          rustup toolchain install 1.99.1 --profile minimal --target x86_64-pc-windows-msvc,i686-pc-windows-msvc
+          rustup toolchain install 1.99.1 --profile minimal --target ${{ matrix.target }}
           rustup default 1.99.1
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          key: ${{ matrix.target }}
       - run: |
           # Checking needs these files to exist, not to work.
           mkdir -p ui/dist && touch ui/dist/index.html
-          touch src-tauri/binaries/sayvane-speech-{x86_64,i686}-pc-windows-msvc.exe
-          cd src-tauri
-          cargo check --locked --target x86_64-pc-windows-msvc
-          cargo check --locked --target i686-pc-windows-msvc
+          touch src-tauri/binaries/sayvane-speech-${{ matrix.target }}${{ matrix.exe }}
+          cd src-tauri && cargo check --locked --target ${{ matrix.target }}
 
   version:
     name: Next version
@@ -109,8 +118,8 @@ jobs:
       matrix:
         include:
           - { name: Mac Apple Silicon, runner: macos-15, target: aarch64-apple-darwin, asset: Sayvane-macOS-AppleSilicon.dmg }
-          # A real Intel Mac, so the speech worker is tried on the processor it ships for.
-          - { name: Mac Intel, runner: macos-15-intel, target: x86_64-apple-darwin, asset: Sayvane-macOS-Intel.dmg }
+          # Built on Apple Silicon: GitHub's Intel Macs take three times as long.
+          - { name: Mac Intel, runner: macos-15, target: x86_64-apple-darwin, asset: Sayvane-macOS-Intel.dmg }
           - { name: Windows x64, runner: windows-2022, target: x86_64-pc-windows-msvc, arch: x64, asset: Sayvane-Windows-x64-Setup.exe }
           - { name: Windows 32-bit, runner: windows-2022, target: i686-pc-windows-msvc, arch: x86, asset: Sayvane-Windows-x86-Setup.exe }
           - { name: Windows ARM64, runner: windows-11-arm, target: aarch64-pc-windows-msvc, arch: arm64, asset: Sayvane-Windows-ARM64-Setup.exe }
@@ -187,9 +196,26 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # Runs the speech worker from the finished Intel download on a real Intel Mac.
+  intel-check:
+    name: Mac Intel runs
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Sayvane-macOS-Intel.dmg
+      - run: |
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" Sayvane-macOS-Intel.dmg
+          app="$RUNNER_TEMP/disk/Sayvane.app/Contents/MacOS"
+          for bin in "$app"/*; do lipo "$bin" -verify_arch x86_64; done
+          python3 -I speech-worker/tests/smoke.py --worker "$app/sayvane-speech" --model "$(scripts/fetch-test-model.sh "$RUNNER_TEMP")"
+
   release:
     name: Publish release
-    needs: [version, test, build]
+    needs: [version, test, build, intel-check]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
     permissions:

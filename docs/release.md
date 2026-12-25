@@ -10,7 +10,10 @@ publishes the next version with checksums and a source zip.
 - To get installers from a branch, open Actions › build › Run workflow and pick the branch.
 - The website links to `releases/latest/download/<file>`, so it always serves the newest one.
 
-Pull requests only run the tests and check that the Windows code compiles.
+Pull requests only run the tests and check that the Mac and 32-bit Windows code compiles.
+
+If GitHub has no free Mac, a Mac job is cancelled after 15 minutes. Open the run and press
+**Re-run failed jobs**; nothing is published until every job passes.
 
 ## Stop computers from blocking the app
 

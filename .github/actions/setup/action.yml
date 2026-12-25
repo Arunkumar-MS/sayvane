@@ -59,13 +59,9 @@ runs:
     - name: Test model
       if: steps.worker.outputs.cache-hit != 'true' || inputs.test-model == 'true'
       shell: bash
-      run: |
-        read -r url sha < <(python3 -c "import json;m=[x for x in json.load(open('models/manifest.json'))['models'] if x['id']=='tiny.en'][0];print(m['url'],m['sha256'])" | tr -d '\r')
-        model="$RUNNER_TEMP/tiny.en.bin"
-        curl -sSfL --retry 3 -o "$model" "$url"
-        python3 -c "import hashlib,sys;h=hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest();assert h==sys.argv[2],h" "$model" "$sha"
-        echo "SAYVANE_TEST_MODEL=$model" >> "$GITHUB_ENV"
+      run: echo "SAYVANE_TEST_MODEL=$(scripts/fetch-test-model.sh "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+    # The Intel Mac worker is built on Apple Silicon, so the workflow tries it separately.
     - name: Try the new worker
-      if: steps.worker.outputs.cache-hit != 'true'
+      if: steps.worker.outputs.cache-hit != 'true' && inputs.target != 'x86_64-apple-darwin'
       shell: bash
       run: python3 -I speech-worker/tests/smoke.py --worker "$(ls src-tauri/binaries/sayvane-speech-${{ inputs.target }}*)" --model "$SAYVANE_TEST_MODEL"
