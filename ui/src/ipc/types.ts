@@ -200,11 +200,15 @@ export interface Settings {
   retention: RetentionPolicy;
   launchAtLogin: boolean;
   reducedMotion: "system" | "reduce" | "full";
+  theme: "system" | "light" | "dark";
   soundsEnabled: boolean;
   /** "cloud" uploads each recording to the chosen provider's hosted speech model. */
   transcriptionEngine: "local" | "cloud";
   cloudProfileId: string | null;
   cloudModel: string;
+  /** A style id from lib/polish-styles.json, or "custom" for polishInstructions. */
+  polishStyle: string;
+  polishInstructions: string;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, "schemaVersion">>;
@@ -228,7 +232,7 @@ export interface PermissionStatus {
 
 // ---------- Providers ----------
 
-export type ProviderKind = "openrouter" | "groq" | "compatible" | "organization" | "local";
+export type ProviderKind = "openrouter" | "groq" | "openai" | "compatible" | "organization" | "local";
 export type AuthMode = "bearer" | "headers" | "none";
 
 export interface ProviderProfile {
@@ -264,6 +268,27 @@ export interface ConnectionResult {
   ok: boolean;
   message: string;
   latencyMs: number | null;
+}
+
+/** Services the one-step setup supports. */
+export type CloudService = Extract<ProviderKind, "groq" | "openrouter" | "openai">;
+
+export interface CloudModel {
+  id: string;
+  label: string;
+  recommended: boolean;
+  popular: boolean;
+}
+
+export interface CloudModels {
+  speech: CloudModel[];
+  polish: CloudModel[];
+}
+
+/** null means that feature is not in use. */
+export interface CloudTest {
+  speech: ConnectionResult | null;
+  polish: ConnectionResult | null;
 }
 
 // ---------- Snapshot & events ----------

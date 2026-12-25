@@ -3,7 +3,8 @@ import { CircleCheck, CircleAlert, CircleHelp, FolderOpen, HardDrive, Keyboard, 
 import { api } from "../../ipc/commands";
 import type { PermissionKind, PermissionState, RetentionPolicy } from "../../ipc/types";
 import { attempt, refreshSnapshot, saveSettings, toast, useStore } from "../../state/store";
-import { Button, Row, Section, Segmented, Switch } from "../../components/ui";
+import { cloudSpeechOn, connections } from "../../state/cloud";
+import { Button, Row, Section } from "../../components/ui";
 import { cx } from "../../lib/cx";
 
 const RETENTION: Array<{ value: RetentionPolicy; label: string; description: string }> = [
@@ -45,9 +46,12 @@ export function PrivacyTab() {
   const settings = useStore((s) => s.snapshot!.settings);
   const storage = useStore((s) => s.snapshot!.storage);
   const brand = useStore((s) => s.snapshot!.brand.displayName);
+  const profiles = useStore((s) => s.profiles);
+  const cloud = cloudSpeechOn(settings, profiles);
+  const { speech, polish } = connections(settings, profiles);
 
   const permRows: Array<{ kind: PermissionKind; label: string; description: string; icon: typeof Mic }> = [
-    { kind: "microphone", label: "Microphone", description: "To hear you. Audio is processed on this computer.", icon: Mic },
+    { kind: "microphone", label: "Microphone", description: "To hear you while you dictate.", icon: Mic },
   ];
   if (os === "macos") {
     permRows.push({ kind: "accessibility", label: "Accessibility", description: `Lets ${brand} insert text into the app you're using.`, icon: Keyboard });
@@ -62,10 +66,18 @@ export function PrivacyTab() {
           <ShieldCheck size={20} aria-hidden />
         </span>
         <div>
-          <h2 className="privacy-hero-title">Your voice stays on this computer</h2>
+          <h2 className="privacy-hero-title">{cloud ? "Cloud speech is on" : "Your voice stays on this computer"}</h2>
           <ul className="privacy-points">
-            <li>Audio is recorded and transcribed locally. It never leaves this computer.</li>
-            <li>With AI polish off, nothing is sent anywhere. With it on, only transcript text goes to the provider you choose.</li>
+            <li>
+              {cloud
+                ? `Each recording is sent to ${speech!.label} to be turned into text. Switch to "This computer" in Cloud AI to keep audio here.`
+                : "Audio is recorded and turned into text here. It never leaves this computer."}
+            </li>
+            <li>
+              {settings.polishEnabled && polish
+                ? `AI polish is on, so the text of what you say is sent to ${polish.label}.`
+                : "AI polish is off, so no text is sent for polishing."}
+            </li>
             <li>History is stored in your user folder, protected by your account. Nothing is shared unless you export it.</li>
           </ul>
         </div>
@@ -167,30 +179,6 @@ export function PrivacyTab() {
         </div>
       </Section>
 
-      <Section title="General">
-        <div className="group">
-          <Row label="Open at login" description={`Start ${brand} quietly in the ${os === "macos" ? "menu bar" : "system tray"} when you sign in.`} control={<Switch hideLabel label="Open at login" checked={settings.launchAtLogin} onChange={(v) => void saveSettings({ launchAtLogin: v })} />} />
-          <Row label="Sounds" description="A soft tone when recording starts and stops." control={<Switch hideLabel label="Sounds" checked={settings.soundsEnabled} onChange={(v) => void saveSettings({ soundsEnabled: v })} />} />
-          <Row
-            label="Motion"
-            description="Reduce animation in the app and the recording bar."
-            control={
-              <Segmented
-                size="sm"
-                label="Motion"
-                value={settings.reducedMotion}
-                onChange={(v) => void saveSettings({ reducedMotion: v })}
-                options={[
-                  { value: "system", label: "System" },
-                  { value: "reduce", label: "Reduced" },
-                  { value: "full", label: "Full" },
-                ]}
-              />
-            }
-          />
-        </div>
-      </Section>
-
       <DangerZone />
     </>
   );
@@ -232,7 +220,7 @@ function DangerZone() {
                 <ul>
                   <li>Your settings and shortcuts</li>
                   <li>Installed speech models</li>
-                  <li>Saved provider keys (remove them in AI Polish)</li>
+                  <li>Saved cloud keys (disconnect in Cloud AI)</li>
                 </ul>
               </div>
             </div>

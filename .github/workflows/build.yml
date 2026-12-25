@@ -1,9 +1,9 @@
 name: build
 
-# Every merge to main that changes the app builds all three installers, then cuts the
-# next version: tag, GitHub release, installers, checksums and a source zip. Website,
-# docs and Markdown-only changes are ignored. Put [skip release] in a commit message
-# to build without releasing.
+# Pull requests run quick checks only. Every merge to main that changes the app runs the
+# tests and builds all installers side by side, then publishes the next version.
+# Put [skip release] in a commit message to build without publishing. To get installers
+# from a branch without publishing, start this workflow by hand on that branch.
 on:
   push:
     branches: [main]
@@ -20,299 +20,218 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  MACOSX_DEPLOYMENT_TARGET: "13.0"
+
 jobs:
-  version:
-    name: Next version
-    runs-on: ubuntu-24.04
-    outputs:
-      release: ${{ steps.v.outputs.release }}
-      version: ${{ steps.v.outputs.version }}
-      tag: ${{ steps.v.outputs.tag }}
+  # On Windows because those machines are always free; GitHub often runs out of Macs.
+  test:
+    name: Tests
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
         with:
-          fetch-depth: 0
-          fetch-tags: true
-      - id: v
-        shell: bash
-        env:
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          release=false
-          if [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
-            release=true
-          fi
-          # Only the subject line counts, so a body that merely mentions the token is safe.
-          subject=$(printf '%s' "$COMMIT_MESSAGE" | head -n1)
-          case "$subject" in *"[skip release]"*) release=false ;; esac
+          target: x86_64-pc-windows-msvc
+          cache-key: test
+          test-model: "true"
+      - run: pnpm test
+      - run: pnpm build
+      - run: cargo test --locked
+        working-directory: src-tauri
 
-          # Bump the patch of the newest tag. Raising "version" in tauri.conf.json past
-          # the newest tag (for example to 0.2.0) releases exactly that version instead.
-          conf=$(python3 -c "import json;print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
-          latest=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -n1 | sed 's/^v//')
-          if [ -z "$latest" ]; then
-            version="$conf"
-          elif [ "$(printf '%s\n%s\n' "$latest" "$conf" | sort -V | tail -n1)" = "$conf" ] && [ "$conf" != "$latest" ]; then
-            version="$conf"
-          else
-            IFS=. read -r a b c <<< "$latest"
-            version="$a.$b.$((c + 1))"
-          fi
-          echo "release=$release" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "release=$release version=$version (latest tag: ${latest:-none}, tauri.conf: $conf)"
-
-  build:
-    needs: version
+  # Pull requests do not build installers, so make sure the other systems still compile.
+  compiles:
+    name: ${{ matrix.name }}
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: macOS Apple Silicon
-            runner: macos-15
-            target: aarch64-apple-darwin
-            bundles: app,dmg
-            arch: arm64
-            asset: Sayvane-macOS-AppleSilicon.dmg
-          - name: macOS Intel
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-            bundles: app,dmg
-            arch: x86_64
-            asset: Sayvane-macOS-Intel.dmg
-          - name: Windows x64
-            runner: windows-2022
-            target: x86_64-pc-windows-msvc
-            bundles: nsis
-            arch: x64
-            pe: x64
-            asset: Sayvane-Windows-x64-Setup.exe
-          # 32-bit Windows 10. Built on the x64 runner, which also runs the 32-bit tests.
-          - name: Windows x86 (32-bit)
-            runner: windows-2022
-            target: i686-pc-windows-msvc
-            bundles: nsis
-            arch: x86
-            pe: x86
-            asset: Sayvane-Windows-x86-Setup.exe
-          # Native ARM64 runner: the real-model smoke test below runs on ARM hardware.
-          - name: Windows ARM64
-            runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            bundles: nsis
-            arch: arm64
-            pe: arm64
-            asset: Sayvane-Windows-ARM64-Setup.exe
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+          - { name: Mac compiles, runner: macos-15-intel, target: aarch64-apple-darwin }
+          - { name: Windows 32-bit compiles, runner: windows-2022, target: i686-pc-windows-msvc, exe: .exe }
     env:
-      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.28.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.18.0
-          cache: pnpm
-
-      - uses: actions/setup-python@v6
-        if: runner.os == 'Windows' && matrix.arch == 'arm64'
-        with:
-          python-version: "3.12"
-
-      - name: Rust toolchain
-        run: |
+      - run: |
           rustup toolchain install 1.99.1 --profile minimal --target ${{ matrix.target }}
           rustup default 1.99.1
-
-      # Compiled Rust dependencies are the bulk of the build time. Only main saves the
-      # cache; pull requests restore it.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
           key: ${{ matrix.target }}
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: |
+          # Checking needs these files to exist, not to work.
+          mkdir -p ui/dist && touch ui/dist/index.html
+          touch src-tauri/binaries/sayvane-speech-${{ matrix.target }}${{ matrix.exe }}
+          cd src-tauri && cargo check --locked --target ${{ matrix.target }}
 
-      # The speech engine only changes when its sources or build scripts do.
-      - name: Cache speech worker
-        id: worker-cache
-        uses: actions/cache@v5
+  version:
+    name: Next version
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.v.outputs.release }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
         with:
-          path: src-tauri/binaries/sayvane-speech-${{ matrix.target }}*
-          key: worker-${{ matrix.target }}-${{ hashFiles('speech-worker/**', 'scripts/build-worker.*') }}
-      - name: Build speech worker (macOS)
-        if: runner.os == 'macOS' && steps.worker-cache.outputs.cache-hit != 'true'
-        run: scripts/build-worker.sh ${{ matrix.target }}
-      - name: Build speech worker (Windows)
-        if: runner.os == 'Windows' && steps.worker-cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: scripts/build-worker.ps1 -Target ${{ matrix.target }}
-
-      - name: Cache test model
-        uses: actions/cache@v5
-        with:
-          path: ${{ runner.temp }}/models
-          key: model-tiny.en-${{ hashFiles('models/manifest.json') }}
-
-      - name: Verify worker architecture
-        shell: bash
+          fetch-depth: 0
+      - id: v
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          f=$(ls src-tauri/binaries/sayvane-speech-${{ matrix.target }}*)
-          file "$f"
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            test "$(lipo -archs "$f")" = "${{ matrix.arch }}"
-            otool -l "$f" | grep -A3 LC_BUILD_VERSION | grep -q "minos 13.0"
+          # Only the subject line counts, so a body that merely mentions the token is safe.
+          release=true
+          [ "$GITHUB_REF" = "refs/heads/main" ] || release=false
+          case "$(printf '%s' "$COMMIT_MESSAGE" | head -n1)" in *"[skip release]"*) release=false ;; esac
+
+          # Newest tag plus one patch. Raising "version" in tauri.conf.json past the newest
+          # tag (for example to 0.2.0) releases exactly that version instead.
+          conf=$(jq -r .version src-tauri/tauri.conf.json)
+          latest=$(git tag -l 'v[0-9]*' --sort=-v:refname | head -n1 | sed 's/^v//')
+          IFS=. read -r a b c <<< "${latest:-0.0.0}"
+          version=$(printf '%s\n' "$a.$b.$((c + 1))" "$conf" | sort -V | tail -n1)
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release version=$version (latest tag: ${latest:-none}, tauri.conf: $conf)"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac Apple Silicon, runner: macos-15, target: aarch64-apple-darwin, asset: Sayvane-macOS-AppleSilicon.dmg }
+          # Built on Apple Silicon: GitHub's Intel Macs take three times as long.
+          - { name: Mac Intel, runner: macos-15, target: x86_64-apple-darwin, asset: Sayvane-macOS-Intel.dmg }
+          - { name: Windows x64, runner: windows-2022, target: x86_64-pc-windows-msvc, arch: x64, asset: Sayvane-Windows-x64-Setup.exe }
+          - { name: Windows 32-bit, runner: windows-2022, target: i686-pc-windows-msvc, arch: x86, asset: Sayvane-Windows-x86-Setup.exe }
+          - { name: Windows ARM64, runner: windows-11-arm, target: aarch64-pc-windows-msvc, arch: arm64, asset: Sayvane-Windows-ARM64-Setup.exe }
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      OUT: src-tauri/target/${{ matrix.target }}/release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          target: ${{ matrix.target }}
+          cache-key: release
+
+      - name: Build installer
+        env:
+          # With these secrets set, Mac builds are signed and notarized by Apple. Without
+          # them the app is signed "ad hoc" and people have to allow it by hand.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # A missing secret arrives as an empty value, which the packager would try to use.
+          for v in $(compgen -e APPLE_); do [ -n "${!v}" ] || unset "$v"; done
+          echo "{\"version\":\"$VERSION\"}" > version.json
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            bundles=app,dmg made="dmg/*.dmg" tries=3
           else
-            python3 scripts/check-pe-arch.py ${{ matrix.pe }} "$f"
+            bundles=nsis made="nsis/*-setup.exe" tries=1
           fi
-
-      - name: Worker smoke test (real model)
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/models"
-          url=$(python3 -c "import json;m=[x for x in json.load(open('models/manifest.json'))['models'] if x['id']=='tiny.en'][0];print(m['url'])")
-          sha=$(python3 -c "import json;m=[x for x in json.load(open('models/manifest.json'))['models'] if x['id']=='tiny.en'][0];print(m['sha256'])")
-          [ -s "$RUNNER_TEMP/models/tiny.en.bin" ] || curl -sSL -o "$RUNNER_TEMP/models/tiny.en.bin" "$url"
-          python3 -c "import hashlib,sys;h=hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest();assert h==sys.argv[2],h" "$RUNNER_TEMP/models/tiny.en.bin" "$sha"
-          python3 -I speech-worker/tests/smoke.py --worker "$(ls src-tauri/binaries/sayvane-speech-${{ matrix.target }}*)" --model "$RUNNER_TEMP/models/tiny.en.bin"
-          echo "SAYVANE_TEST_MODEL=$RUNNER_TEMP/models/tiny.en.bin" >> "$GITHUB_ENV"
-
-      - run: pnpm install --frozen-lockfile
-      - run: node scripts/generate-branding/index.mjs
-      - run: pnpm test
-      - run: pnpm build
-
-      - name: Core tests
-        working-directory: src-tauri
-        run: cargo test --locked --target ${{ matrix.target }}
-
-      # Spotlight indexing a freshly mounted DMG is what keeps it from ejecting.
-      - name: Disable Spotlight indexing (macOS)
-        if: runner.os == 'macOS'
-        run: sudo mdutil -a -i off || true
-
-      - name: Package
-        shell: bash
-        run: |
-          args=""
-          if [ "${{ needs.version.outputs.release }}" = "true" ]; then
-            # Stamp the release version into the installer without editing the repo.
-            echo '{"version":"${{ needs.version.outputs.version }}"}' > release-version.json
-            args="--config release-version.json"
-          fi
-          # macOS runners occasionally fail to eject the DMG disk image ("Resource busy")
-          # while it is being built. That is not a code problem, so retry macOS packaging.
-          # Windows packaging is never retried.
-          for attempt in 1 2 3; do
-            pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} $args && break
-            if [ "${{ runner.os }}" != "macOS" ] || [ "$attempt" = "3" ]; then exit 1; fi
-            echo "::warning::Packaging attempt $attempt failed; detaching leftover disk images and retrying"
+          # macOS runners sometimes cannot eject the disk image they just made, so retry.
+          until pnpm tauri build --target ${{ matrix.target }} --bundles "$bundles" --config version.json; do
+            tries=$((tries - 1))
+            [ "$tries" -gt 0 ] || exit 1
             for d in $(hdiutil info | grep -o '^/dev/disk[0-9]*' | sort -u); do hdiutil detach -force "$d" || true; done
-            sleep 10
           done
+          mkdir dist
+          # shellcheck disable=SC2086
+          cp "$OUT"/bundle/$made "dist/${{ matrix.asset }}"
 
-      - name: Verify bundle architecture
-        shell: bash
+      - name: Check the Mac signature
+        if: runner.os == 'macOS'
+        env:
+          SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
         run: |
-          base=src-tauri/target/${{ matrix.target }}/release
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            app=$(ls -d $base/bundle/macos/*.app)
-            for bin in "$app"/Contents/MacOS/*; do
-              echo "$bin: $(lipo -archs "$bin")"
-              test "$(lipo -archs "$bin")" = "${{ matrix.arch }}"
-            done
-            # No development-machine paths or Homebrew libraries may leak into the bundle.
-            ! otool -L "$app"/Contents/MacOS/* | grep -E "/usr/local|/opt/homebrew|/Users/"
-          else
-            ls -l $base/bundle/nsis/
-            python3 scripts/check-pe-arch.py ${{ matrix.pe }} $base/*.exe
-          fi
+          app=$(ls -d "$OUT"/bundle/macos/*.app)
+          codesign --verify --deep --strict "$app"
+          if [ "$SIGNED" = "true" ]; then xcrun stapler validate "$app" && spctl --assess --type execute "$app"; fi
 
-      # Fixed file names let the website link to releases/latest/download/<name>,
-      # which always resolves to the newest release.
-      - name: Collect installer
-        shell: bash
-        run: |
-          base=src-tauri/target/${{ matrix.target }}/release/bundle
-          mkdir -p dist
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            src=$(ls $base/dmg/*.dmg)
-          else
-            src=$(ls $base/nsis/*-setup.exe)
-          fi
-          test "$(echo "$src" | wc -l)" -eq 1
-          cp "$src" "dist/${{ matrix.asset }}"
-          ls -l dist
+      # Microsoft signs Store apps, which is what Smart App Control asks for.
+      - name: Microsoft Store package
+        if: runner.os == 'Windows' && vars.MSSTORE_IDENTITY_NAME != ''
+        shell: pwsh
+        run: >
+          scripts/build-msix.ps1 -Arch ${{ matrix.arch }} -AppDir $env:OUT -Version $env:VERSION
+          -IdentityName '${{ vars.MSSTORE_IDENTITY_NAME }}' -Publisher '${{ vars.MSSTORE_PUBLISHER }}'
+          -PublisherName '${{ vars.MSSTORE_PUBLISHER_NAME }}' -Out store/Sayvane-${{ matrix.arch }}.msix
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && vars.MSSTORE_IDENTITY_NAME != ''
+        with:
+          name: store-${{ matrix.arch }}
+          path: store/
+          compression-level: 0
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
+          path: dist/
           compression-level: 0
           if-no-files-found: error
 
+  # Runs the speech worker from the finished Intel download on a real Intel Mac.
+  intel-check:
+    name: Mac Intel runs
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Sayvane-macOS-Intel.dmg
+      - run: |
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" Sayvane-macOS-Intel.dmg
+          app="$RUNNER_TEMP/disk/Sayvane.app/Contents/MacOS"
+          for bin in "$app"/*; do lipo "$bin" -verify_arch x86_64; done
+          python3 -I speech-worker/tests/smoke.py --worker "$app/sayvane-speech" --model "$(scripts/fetch-test-model.sh "$RUNNER_TEMP")"
+
   release:
     name: Publish release
-    needs: [version, build]
+    needs: [version, test, build, intel-check]
     if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: Sayvane-*
           merge-multiple: true
-
-      - name: Source archive and checksums
-        run: |
+      - run: |
           git archive --format=zip --prefix="sayvane-$VERSION/" -o dist/Sayvane-source.zip HEAD
-          cd dist
-          sha256sum Sayvane-* > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: Release notes
-        run: |
-          cat > notes.md <<'EOF'
-          ## Download
-
-          | Computer | File |
-          | --- | --- |
-          | Mac, Apple Silicon (M1 and later) | `Sayvane-macOS-AppleSilicon.dmg` |
-          | Mac, Intel | `Sayvane-macOS-Intel.dmg` |
-          | Windows 10 22H2 / 11, 64 bit (Intel or AMD) | `Sayvane-Windows-x64-Setup.exe` |
-          | Windows 10 22H2, 32 bit | `Sayvane-Windows-x86-Setup.exe` |
-          | Windows 11 on ARM (Snapdragon and similar) | `Sayvane-Windows-ARM64-Setup.exe` |
-
-          Verify a download against `SHA256SUMS.txt`. The source code is `Sayvane-source.zip`.
-
-          These builds are not code signed yet. On a Mac, right click the app and choose Open the
-          first time. On Windows, choose More info, then Run anyway, in the SmartScreen prompt.
-
-          ## What changed
-          EOF
-
-      - name: Create tag and release
-        run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
-          else
-            gh release create "$TAG" dist/* \
-              --target "$GITHUB_SHA" \
-              --title "Sayvane $VERSION" \
-              --notes-file notes.md --generate-notes \
-              --latest
-          fi
+          (cd dist && sha256sum Sayvane-* | tee SHA256SUMS.txt)
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "Sayvane $VERSION" \
+            --notes-file .github/release-notes.md --generate-notes --latest

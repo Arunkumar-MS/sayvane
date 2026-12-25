@@ -112,6 +112,8 @@
   display: none;
 }
 .setup-action {
+  display: flex;
+  gap: 8px;
   flex: none;
   align-self: center;
 }

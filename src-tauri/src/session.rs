@@ -571,11 +571,11 @@ impl Core {
         let cloud_profile = if cloud {
             let found = snapshot.cloud_profile_id.as_deref().and_then(|id| self.profiles.lock().get(id).cloned());
             if found.is_none() {
-                let msg = "Cloud transcription needs a provider. Choose one in Settings; the recording is saved for Recover.";
+                let msg = "Cloud speech to text is not connected. Open Settings › Cloud AI; the recording is saved for Recover.";
                 fail(row, "provider_not_configured", msg);
                 finish_attempt("failed", Some("provider_not_configured"));
                 self.emit(AppEvent::Navigate { page: Page::Settings });
-                return Err("Choose a cloud speech provider. Your recording is saved".into());
+                return Err("Connect cloud speech in Settings. Your recording is saved".into());
             }
             found
         } else {
@@ -631,7 +631,13 @@ impl Core {
         };
         let mut used_fallback = false;
         let result = if let Some(profile) = &cloud_profile {
-            match self.cloud_transcribe(profile, snapshot, &work, deadline) {
+            // Live dictation should not leave the user waiting on a stalled service.
+            let cloud_deadline = if file_profile {
+                deadline
+            } else {
+                Duration::from_secs(30) + Duration::from_millis(row.duration_ms.max(0) as u64 / 10)
+            };
+            match self.cloud_transcribe(profile, snapshot, &work, cloud_deadline) {
                 Err(e) if cloud_fallback_code(&e.code) && !model_path.as_os_str().is_empty() && self.is_current(gen) => {
                     log::info!("cloud transcription unavailable ({}); using the local model", e.code);
                     used_fallback = true;
@@ -729,9 +735,11 @@ impl Core {
         let store = self.profiles.lock().clone();
         let client = self.http.clone();
         let text = text.to_string();
+        let instructions = crate::providers::instructions_for(snapshot);
         let vault = &self.vault;
         Some(tauri::async_runtime::block_on(async move {
-            crate::providers::polish(&client, &store, vault, crate::providers::PolishJob { profile: &profile, transcript: &text }).await
+            let job = crate::providers::PolishJob { profile: &profile, instructions: &instructions, transcript: &text };
+            crate::providers::polish(&client, &store, vault, job).await
         }))
     }
 
@@ -863,7 +871,12 @@ impl Core {
 pub fn cloud_fallback_code(code: &str) -> bool {
     matches!(
         code,
-        "provider_connection" | "provider_throttled" | "provider_timeout" | "provider_error" | "transcript_too_large"
+        "provider_connection"
+            | "provider_throttled"
+            | "provider_timeout"
+            | "provider_error"
+            | "provider_no_credit"
+            | "audio_too_large"
     )
 }
 
@@ -899,6 +912,8 @@ mod tests {
     fn cloud_fallback_covers_offline_and_quota_but_not_bad_keys() {
         assert!(cloud_fallback_code("provider_connection"));
         assert!(cloud_fallback_code("provider_throttled"));
+        assert!(cloud_fallback_code(crate::providers::ProviderError::NoCredit.code()));
+        assert!(cloud_fallback_code(crate::providers::ProviderError::AudioTooLarge.code()));
         assert!(!cloud_fallback_code("provider_auth"));
         assert!(!cloud_fallback_code("provider_not_configured"));
     }

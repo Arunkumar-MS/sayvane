@@ -442,6 +442,19 @@ kbd {
 .dl-meta { margin-top: 28px; font-size: 14px; color: var(--text-3); text-align: center; }
 .dl-meta a { color: var(--text-2); }
 .dl-meta a:hover { color: var(--text); }
+.first-open { margin-top: 64px; padding: 36px 40px 40px; border-radius: 28px; border: 1px solid var(--line); scroll-margin-top: 96px; }
+.first-open h3 { font-size: 26px; letter-spacing: -0.02em; }
+.first-open-lead { margin-top: 8px; max-width: 640px; color: var(--text-2); font-size: 15px; line-height: 1.6; }
+.first-open-grid { margin-top: 28px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+.first-open h4 { font-size: 17px; }
+.first-open-grid p, .first-open li, .first-open dd { color: var(--text-2); font-size: 15px; line-height: 1.6; }
+.first-open-grid p { margin-top: 10px; }
+.first-open ol { margin: 8px 0 0; padding-left: 20px; list-style: decimal; }
+.first-open dl, .first-open dd { margin: 0; }
+.first-open dt { margin-top: 12px; font-size: 15px; font-weight: 700; }
+.cmd { display: flex; align-items: center; gap: 10px; margin: 12px 0 18px; padding: 8px 8px 8px 14px; border-radius: 14px; border: 1px solid var(--line-strong); background: rgba(0, 0, 0, 0.25); }
+.cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: 13px; }
+.cmd .btn { flex: none; }
 .plat-badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; color: var(--text-2); border: 1px solid var(--line-strong); }
 .platform.is-yours { border-color: rgba(232, 87, 58, 0.5); box-shadow: 0 0 80px -30px rgba(232, 87, 58, 0.6); }
 .platform.is-yours .plat-badge::after { content: " · your computer"; color: var(--accent-text); }
@@ -515,6 +528,8 @@ kbd {
   .tile { padding: 24px; }
   .platforms { grid-template-columns: 1fr; }
   .platform { padding: 28px; }
+  .first-open { padding: 28px 24px; }
+  .first-open-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .app-body { padding: 18px 18px 56px; gap: 20px; }
   .story-text { font-size: 17px; }
   .fbar { padding: 0 16px; }

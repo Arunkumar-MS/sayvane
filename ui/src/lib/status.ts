@@ -24,7 +24,7 @@ export function entryStatus(e: HistoryEntry): StatusPill[] {
     case "queued":
       return [{ label: "Queued", tone: "progress", icon: "clock" }];
     case "transcribing":
-      return [{ label: "Transcribing locally", tone: "progress", icon: "spinner" }];
+      return [{ label: "Transcribing", tone: "progress", icon: "spinner" }];
     case "polishing":
       return [{ label: "Polishing", tone: "progress", icon: "spinner" }];
     case "failed":
@@ -56,7 +56,7 @@ export function entryStatus(e: HistoryEntry): StatusPill[] {
   const pills: StatusPill[] = [deliveryStatus(e)];
   if (e.polishState === "applied") pills.push({ label: "Polished", tone: "info", icon: "sparkles" });
   if (e.polishState === "fallback")
-    pills.push({ label: "AI unavailable; original used", tone: "warning", icon: "alert", hint: "The AI provider did not respond in time, so the local transcript was used unchanged." });
+    pills.push({ label: "AI unavailable; original used", tone: "warning", icon: "alert", hint: "The AI provider did not respond in time, so the original transcript was used unchanged." });
   if (e.polishState === "pending") pills.push({ label: "Polishing", tone: "progress", icon: "spinner" });
   return pills;
 }
@@ -88,7 +88,7 @@ export const PHASE_LABEL: Record<SessionPhase, string> = {
   starting: "Opening microphone",
   recording: "Recording",
   savingAudio: "Saving audio",
-  transcribing: "Transcribing locally",
+  transcribing: "Transcribing",
   polishing: "Polishing",
   savingTranscript: "Saving",
   delivering: "Inserting text",

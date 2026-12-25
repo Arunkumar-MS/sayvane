@@ -834,3 +834,339 @@
 .perm-reset button {
   flex: none;
 }
+
+/* ---------- Cloud AI ---------- */
+.connect-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px 4px;
+}
+.connect-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 11px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+.connect-head-text {
+  flex: 1;
+}
+.connect-title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.connect-sub {
+  margin-top: 2px;
+  color: var(--text-3);
+}
+.connect-steps {
+  padding: 12px 20px 18px;
+}
+.connect-step {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  padding-top: 12px;
+}
+.connect-n {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--surface-active);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.connect-step-body {
+  flex: 1;
+  min-width: 0;
+}
+.connect-step-title {
+  margin: 3px 0 8px;
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.connect-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.connect-line .input {
+  flex: 1;
+}
+.connect-line .row-desc {
+  margin: 0;
+}
+.connect-line .btn {
+  flex: none;
+}
+.connect-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: var(--fs-sm);
+  color: var(--danger);
+}
+.connect-error svg {
+  flex: none;
+  margin-top: 1px;
+}
+.connect-uses {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.use {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.use input {
+  width: 15px;
+  height: 15px;
+  margin: 1px 0 0;
+  flex: none;
+  accent-color: var(--accent-strong);
+}
+.use-label,
+.use-note {
+  display: block;
+}
+.use-label {
+  font-weight: 500;
+}
+.use-note {
+  margin-top: 1px;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  line-height: 1.45;
+}
+.services {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.service {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.service:hover {
+  background: var(--surface-2);
+}
+.service.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-softer);
+}
+.service:has(input:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+.service-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.service-top svg {
+  color: var(--text-2);
+}
+.service-label {
+  flex: 1;
+  font-weight: 600;
+}
+.service-hint {
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.cloud-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--divider);
+}
+.cloud-head-text {
+  flex: 1;
+  min-width: 0;
+  margin-left: 4px;
+}
+.cloud-name {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.cloud-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--success);
+}
+.cloud-state.is-bad {
+  color: var(--danger);
+}
+.cloud-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.cloud-row-label svg {
+  color: var(--text-3);
+}
+.cloud-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cloud-model .select {
+  max-width: 320px;
+}
+.cloud-model-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--fs-sm);
+  color: var(--danger);
+}
+.cloud-test {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.cloud-test svg {
+  flex: none;
+  margin-top: 2px;
+}
+.cloud-test.is-ok {
+  color: var(--success);
+}
+.cloud-test.is-error {
+  color: var(--danger);
+}
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---------- Polish style ---------- */
+.polish-style {
+  padding: 16px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.chip:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.polish-preset {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.polish-preset p {
+  flex: 1;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+.polish-preset .btn {
+  flex: none;
+}
+.polish-text {
+  min-height: 132px;
+}
+.polish-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.polish-actions .row-desc {
+  margin: 0;
+}
+.try {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--divider);
+}
+.try-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.try-line .btn {
+  flex: none;
+}
+.try-text {
+  min-height: 52px;
+}
+.try-result {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--success-soft);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.try-result.is-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.advanced-body .section + .section {
+  margin-top: 20px;
+}
+.connect + .section,
+.group + .section {
+  margin-top: 28px;
+}

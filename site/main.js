@@ -126,6 +126,18 @@
     setCaption(`${TARGETS[key].name} detected. <a href="#download" data-dl-all>Not your computer?</a>`);
   });
 
+  document.querySelectorAll("[data-copy]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(b.dataset.copy);
+        b.textContent = "Copied";
+      } catch {
+        b.textContent = "Select and copy";
+      }
+      setTimeout(() => (b.textContent = "Copy"), 2000);
+    }),
+  );
+
   // ---------- Mobile menu ----------
   const toggle = document.querySelector(".menu-toggle");
   const menu = document.getElementById("mobile-menu");

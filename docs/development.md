@@ -53,7 +53,7 @@ real hardware (see `docs/compatibility.md`).
 | `src-tauri/src/insertion.rs` | Shared delivery procedure (paste once, guarded restore) |
 | `src-tauri/src/platform/` | macOS (AX, NSPasteboard, CGEvent tap) and Windows (UIA, SendInput) adapters |
 | `src-tauri/src/speech/` | Worker client and verified model manager |
-| `src-tauri/src/providers.rs` | Optional AI polishing over compatible chat APIs |
+| `src-tauri/src/providers.rs` | Optional cloud speech and AI polishing, including the one-step setup |
 | `speech-worker/` | Recognition worker; protocol in its README |
 
 ## Rebranding

@@ -119,7 +119,7 @@ export const EntryCard = memo(function EntryCard({ entry: e }: { entry: HistoryE
             ]}
           />
           <span className="entry-variant-note">
-            {v === "final" ? "What was inserted" : v === "original" ? "Local transcript, before AI polish" : "Returned by your AI provider"}
+            {v === "final" ? "What was inserted" : v === "original" ? "Transcript before AI polish" : "Returned by your AI provider"}
           </span>
         </div>
       )}

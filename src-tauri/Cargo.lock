@@ -3967,6 +3967,7 @@ name = "sayvane"
 version = "0.1.0"
 dependencies = [
  "accessibility-sys",
+ "base64 0.23.1",
  "block2",
  "chrono",
  "core-foundation 0.10.1",

@@ -7,6 +7,7 @@ use std::path::Path;
 
 pub const SETTINGS_SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_MODEL_ID: &str = "base";
+pub const MAX_POLISH_INSTRUCTIONS: usize = 4_000;
 
 pub fn default_shortcuts() -> Vec<ShortcutBinding> {
     let b = |action, accelerator: &str| ShortcutBinding { action, accelerator: accelerator.to_string() };
@@ -46,10 +47,13 @@ impl Default for Settings {
             retention: RetentionPolicy::Keep,
             launch_at_login: false,
             reduced_motion: ReducedMotion::System,
+            theme: ThemePreference::System,
             sounds_enabled: true,
             transcription_engine: TranscriptionEngine::Local,
             cloud_profile_id: None,
             cloud_model: DEFAULT_CLOUD_MODEL.into(),
+            polish_style: DEFAULT_POLISH_STYLE.into(),
+            polish_instructions: String::new(),
         }
     }
 }
@@ -127,6 +131,12 @@ fn validate(mut s: Settings) -> Settings {
     if s.vocabulary_hints.len() > 2000 {
         s.vocabulary_hints = s.vocabulary_hints.chars().take(2000).collect();
     }
+    if s.polish_instructions.chars().count() > MAX_POLISH_INSTRUCTIONS {
+        s.polish_instructions = s.polish_instructions.chars().take(MAX_POLISH_INSTRUCTIONS).collect();
+    }
+    if s.polish_style != CUSTOM_POLISH_STYLE && !crate::providers::is_polish_style(&s.polish_style) {
+        s.polish_style = DEFAULT_POLISH_STYLE.into();
+    }
     for d in default_shortcuts() {
         if !s.shortcuts.iter().any(|b| b.action == d.action) {
             s.shortcuts.push(d);
@@ -190,6 +200,9 @@ pub fn apply_patch(current: &Settings, patch: SettingsPatch) -> Result<Settings,
     if let Some(v) = patch.reduced_motion {
         s.reduced_motion = v;
     }
+    if let Some(v) = patch.theme {
+        s.theme = v;
+    }
     if let Some(v) = patch.sounds_enabled {
         s.sounds_enabled = v;
     }
@@ -205,6 +218,18 @@ pub fn apply_patch(current: &Settings, patch: SettingsPatch) -> Result<Settings,
             return Err("Enter a valid speech model ID such as whisper-large-v3-turbo.".into());
         }
         s.cloud_model = v.to_string();
+    }
+    if let Some(v) = patch.polish_style {
+        if v != CUSTOM_POLISH_STYLE && !crate::providers::is_polish_style(&v) {
+            return Err("Choose one of the polish styles.".into());
+        }
+        s.polish_style = v;
+    }
+    if let Some(v) = patch.polish_instructions {
+        if v.chars().count() > MAX_POLISH_INSTRUCTIONS {
+            return Err(format!("Keep the polish instructions under {MAX_POLISH_INSTRUCTIONS} characters."));
+        }
+        s.polish_instructions = v.trim().to_string();
     }
     Ok(validate(s))
 }
@@ -266,11 +291,17 @@ mod tests {
         o.remove("transcriptionEngine");
         o.remove("cloudProfileId");
         o.remove("cloudModel");
+        o.remove("polishInstructions");
+        o.remove("polishStyle");
+        o.remove("theme");
         std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
         let l = load(&f);
         assert!(l.warning.is_none());
         assert_eq!(l.settings.transcription_engine, TranscriptionEngine::Local);
         assert_eq!(l.settings.cloud_model, DEFAULT_CLOUD_MODEL);
+        assert_eq!(l.settings.polish_instructions, "");
+        assert_eq!(l.settings.polish_style, "clean");
+        assert_eq!(l.settings.theme, ThemePreference::System);
     }
 
     #[test]
@@ -279,6 +310,32 @@ mod tests {
         assert!(apply_patch(&s, SettingsPatch { cloud_model: Some("a b; x".into()), ..Default::default() }).is_err());
         let ok = apply_patch(&s, SettingsPatch { cloud_model: Some("whisper-large-v3".into()), ..Default::default() }).unwrap();
         assert_eq!(ok.cloud_model, "whisper-large-v3");
+    }
+
+    #[test]
+    fn polish_instructions_are_trimmed_and_bounded() {
+        let s = Settings::default();
+        let patch = |v: String| SettingsPatch { polish_instructions: Some(v), ..Default::default() };
+        assert_eq!(apply_patch(&s, patch("  Write in British English. \n".into())).unwrap().polish_instructions, "Write in British English.");
+        assert!(apply_patch(&s, patch("a".repeat(MAX_POLISH_INSTRUCTIONS + 1))).is_err());
+    }
+
+    #[test]
+    fn theme_is_saved_as_plain_words() {
+        let patch: SettingsPatch = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        let s = apply_patch(&Settings::default(), patch).unwrap();
+        assert_eq!(serde_json::to_value(&s).unwrap()["theme"], "dark");
+        assert_eq!(apply_patch(&s, SettingsPatch::default()).unwrap().theme, ThemePreference::Dark);
+    }
+
+    #[test]
+    fn switching_style_keeps_the_users_own_instructions() {
+        let s = Settings::default();
+        let own = SettingsPatch { polish_style: Some("custom".into()), polish_instructions: Some("Be brief.".into()), ..Default::default() };
+        let s = apply_patch(&s, own).unwrap();
+        let s = apply_patch(&s, SettingsPatch { polish_style: Some("bullets".into()), ..Default::default() }).unwrap();
+        assert_eq!((s.polish_style.as_str(), s.polish_instructions.as_str()), ("bullets", "Be brief."));
+        assert!(apply_patch(&s, SettingsPatch { polish_style: Some("nope".into()), ..Default::default() }).is_err());
     }
 
     #[test]

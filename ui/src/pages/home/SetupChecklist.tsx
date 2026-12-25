@@ -1,8 +1,9 @@
-import { CircleCheck, Circle, Keyboard, Mic, Download, TriangleAlert } from "lucide-react";
+import { CircleCheck, Circle, Cloud, Keyboard, Mic, Download, TriangleAlert } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { api } from "../../ipc/commands";
 import type { PermissionKind, PermissionState } from "../../ipc/types";
-import { attempt, useStore } from "../../state/store";
+import { attempt, navigate, useStore } from "../../state/store";
+import { cloudSpeechOn } from "../../state/cloud";
 import { Button, Progress } from "../../components/ui";
 import { formatBytes } from "../../lib/format";
 import { cx } from "../../lib/cx";
@@ -24,6 +25,7 @@ export function SetupChecklist() {
   const brand = useStore((s) => s.snapshot!.brand.displayName);
   const models = useStore((s) => s.models);
   const engine = useStore((s) => s.snapshot!.engine);
+  const cloud = useStore((s) => cloudSpeechOn(s.snapshot!.settings, s.profiles));
 
   const items: Item[] = [];
 
@@ -47,10 +49,10 @@ export function SetupChecklist() {
       os === "macos"
         ? perms.microphone === "denied"
           ? `Turn on ${brand} in System Settings › Privacy & Security › Microphone.`
-          : "Needed to hear you. Audio is processed on this computer."
+          : "Needed to hear you."
         : perms.microphone === "denied"
           ? "Turn on microphone access in Windows Settings › Privacy & security › Microphone."
-          : "Needed to hear you. Audio is processed on this computer.",
+          : "Needed to hear you.",
     done: micOk,
     problem: perms.microphone === "denied",
     action: micOk ? undefined : permAction("microphone", perms.microphone),
@@ -84,14 +86,16 @@ export function SetupChecklist() {
   const anyInstalled = models.some((m) => m.installed);
   const def = models.find((m) => m.isDefault) ?? models.find((m) => m.id === "base");
   const dl = def?.download;
-  const modelOk = anyInstalled || (engine.state !== "noModel" && models.length === 0);
+  const modelOk = cloud || anyInstalled || (engine.state !== "noModel" && models.length === 0);
   items.push({
     key: "model",
     icon: <Download size={15} aria-hidden />,
-    title: "Local speech model",
-    description: def
-      ? `${def.label} · ${formatBytes(def.sizeBytes)} — downloaded once, then everything runs offline.`
-      : "Download a speech model to transcribe on this computer.",
+    title: "Speech to text",
+    description: cloud
+      ? "Using your cloud service."
+      : def
+        ? `Install a model once (${formatBytes(def.sizeBytes)}) to work offline and in private, or use a cloud service instead.`
+        : "Install a speech model, or use a cloud service.",
     done: modelOk,
     action:
       modelOk || !def ? undefined : dl && dl.state !== "failed" ? (
@@ -99,9 +103,14 @@ export function SetupChecklist() {
           Cancel
         </Button>
       ) : (
-        <Button size="sm" variant="primary" icon={<Download size={13} aria-hidden />} onClick={() => void attempt("Couldn't start download", () => api.installModel(def.id))}>
-          {dl?.state === "failed" ? "Retry download" : `Install ${def.label} (${formatBytes(def.sizeBytes)})`}
-        </Button>
+        <>
+          <Button size="sm" variant="secondary" icon={<Cloud size={13} aria-hidden />} onClick={() => navigate("settings", "cloud")}>
+            Use cloud
+          </Button>
+          <Button size="sm" variant="primary" icon={<Download size={13} aria-hidden />} onClick={() => void attempt("Couldn't start download", () => api.installModel(def.id))}>
+            {dl?.state === "failed" ? "Retry" : "Install"}
+          </Button>
+        </>
       ),
     progress:
       def && dl && dl.state !== "failed" ? (

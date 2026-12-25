@@ -1,18 +1,20 @@
 import { useRef, type KeyboardEvent } from "react";
-import { Keyboard, Mic, ShieldCheck, Sparkles } from "lucide-react";
+import { Cloud, Keyboard, Mic, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { store, useStore, type SettingsTab } from "../../state/store";
 import { isSessionActive } from "../../lib/status";
 import { Callout } from "../../components/ui";
 import { cx } from "../../lib/cx";
 import { DictationTab } from "./DictationTab";
 import { ShortcutsTab } from "./ShortcutsTab";
-import { PolishTab } from "./PolishTab";
+import { CloudTab } from "./CloudTab";
+import { GeneralTab } from "./GeneralTab";
 import { PrivacyTab } from "./PrivacyTab";
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: typeof Mic }> = [
   { id: "dictation", label: "Dictation", icon: Mic },
+  { id: "cloud", label: "Cloud AI", icon: Cloud },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
-  { id: "polish", label: "AI Polish", icon: Sparkles },
+  { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "privacy", label: "Permissions & Privacy", icon: ShieldCheck },
 ];
 
@@ -74,7 +76,8 @@ export function SettingsPage() {
       <div className="tab-panel" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} key={tab}>
         {tab === "dictation" && <DictationTab />}
         {tab === "shortcuts" && <ShortcutsTab />}
-        {tab === "polish" && <PolishTab />}
+        {tab === "cloud" && <CloudTab />}
+        {tab === "general" && <GeneralTab />}
         {tab === "privacy" && <PrivacyTab />}
       </div>
     </div>

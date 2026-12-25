@@ -1,4 +1,5 @@
-/* Design tokens. Light is the default; dark follows prefers-color-scheme. */
+/* Design tokens. Light is the default; dark follows prefers-color-scheme,
+   which the app sets from the Theme setting (core.rs, apply_theme). */
 :root {
   color-scheme: light dark;
 

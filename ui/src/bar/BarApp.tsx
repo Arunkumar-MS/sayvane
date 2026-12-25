@@ -107,7 +107,7 @@ function liveText(s: SessionView | null): string {
     case "recording":
       return "Recording";
     case "transcribing":
-      return "Transcribing locally";
+      return "Transcribing";
     case "polishing":
       return "Polishing";
     case "result":
@@ -169,7 +169,7 @@ function BarContent({ session }: { session: SessionView }) {
       return r ? <ResultContent result={r} /> : null;
     }
     default: {
-      const label = session.phase === "savingAudio" ? "Saving audio" : session.phase === "delivering" ? "Inserting" : session.phase === "savingTranscript" ? "Saving" : "Transcribing locally";
+      const label = session.phase === "savingAudio" ? "Saving audio" : session.phase === "delivering" ? "Inserting" : session.phase === "savingTranscript" ? "Saving" : "Transcribing";
       return (
         <>
           <span className="bar-dots" aria-hidden>

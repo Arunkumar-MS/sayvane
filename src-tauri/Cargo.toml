@@ -44,6 +44,7 @@ tokio = { version = "1.54.1", features = ["sync", "time", "rt", "rt-multi-thread
 url = "2.5.8"
 keyring = "4.2.0"
 futures-util = "0.3"
+base64 = "0.23.1"
 fs4 = "1.1.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -80,8 +81,10 @@ windows = { version = "0.62.2", features = [
 [dev-dependencies]
 tempfile = "3"
 
+# Speech recognition speed comes from the C++ worker, so the app itself favors quick builds:
+# cross-crate optimization made release builds over three times slower for 2 MB saved.
 [profile.release]
-lto = "thin"
-codegen-units = 4
+lto = "off"
+codegen-units = 16
 strip = "symbols"
 panic = "unwind"

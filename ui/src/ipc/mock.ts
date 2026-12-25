@@ -2,7 +2,7 @@
 // and screenshots. Every command in commands.ts is served here with realistic data.
 // URL params: ?os=windows  ?setup=1 (missing access + model)  ?empty=1 (no history)
 //             ?state=idle|hover|starting|recording|handsfree|transcribing|polishing|result|result-warning|result-error
-//             ?page=home|history|settings
+//             ?page=home|history|settings  ?cloud=none (nothing connected) | on (Groq in use)
 import type {
   AppEvent,
   AppSnapshot,
@@ -12,6 +12,8 @@ import type {
   EventEnvelope,
   HistoryEntry,
   ImportJob,
+  CloudModels,
+  CloudTest,
   ModelInfo,
   ModelSummary,
   PermissionStatus,
@@ -29,6 +31,7 @@ const params = new URLSearchParams(typeof location !== "undefined" ? location.se
 const os = params.get("os") === "windows" ? "windows" : "macos";
 const setupMode = params.get("setup") === "1";
 const emptyMode = params.get("empty") === "1";
+const cloudMode = params.get("cloud");
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -257,26 +260,36 @@ const permissions: PermissionStatus =
       : { microphone: "granted", accessibility: "granted", inputMonitoring: "granted" }
     : { microphone: setupMode ? "denied" : "granted", accessibility: "notApplicable", inputMonitoring: "notApplicable" };
 
+function mockProfile(kind: "groq" | "openrouter" | "openai"): ProviderProfile {
+  const [label, baseUrl, modelId] = {
+    groq: ["Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"],
+    openrouter: ["OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-2.5-flash-lite"],
+    openai: ["OpenAI", "https://api.openai.com/v1", "gpt-4.1-mini"],
+  }[kind];
+  return { id: `p_${kind}`, label, kind, baseUrl, chatPath: "chat/completions", modelsPath: "models", modelId, authMode: "bearer", headers: {}, secretHeaderNames: [], timeoutMs: 15000 };
+}
+
+function mockModels(kind: ProviderProfile["kind"]): CloudModels {
+  const m = (id: string, label = id, recommended = false, popular = true) => ({ id, label, recommended, popular });
+  if (kind === "openai")
+    return { speech: [m("gpt-4o-mini-transcribe", undefined, true), m("whisper-1")], polish: [m("gpt-4.1-mini", undefined, true), m("gpt-4o-mini")] };
+  if (kind === "openrouter")
+    return {
+      speech: [m("google/gemini-2.5-flash", "Google: Gemini 2.5 Flash", true), m("google/gemini-2.5-flash-lite", "Google: Gemini 2.5 Flash Lite")],
+      polish: [m("google/gemini-2.5-flash-lite", "Google: Gemini 2.5 Flash Lite", true), m("openai/gpt-4.1-mini", "OpenAI: GPT-4.1 Mini"), m("qwen/qwen3-32b", "Qwen: Qwen3 32B", false, false)],
+    };
+  return {
+    speech: [m("whisper-large-v3-turbo", undefined, true), m("whisper-large-v3")],
+    polish: [m("llama-3.3-70b-versatile", undefined, true), m("openai/gpt-oss-120b"), m("llama-3.1-8b-instant"), m("moonshotai/kimi-k2-instruct-0905", undefined, false, false)],
+  };
+}
+
 const state: MockState = {
   history: seedHistory(),
   models: seedModels(),
-  profiles: [
-    {
-      id: "p_openrouter",
-      label: "OpenRouter",
-      kind: "openrouter",
-      baseUrl: "https://openrouter.ai/api/v1",
-      chatPath: "chat/completions",
-      modelsPath: "models",
-      modelId: "meta-llama/llama-3.3-70b-instruct",
-      authMode: "bearer",
-      headers: {},
-      secretHeaderNames: [],
-      timeoutMs: 15000,
-    },
-  ],
+  profiles: cloudMode === "none" ? [] : [mockProfile("groq")],
   creds: {
-    p_openrouter: { profileId: "p_openrouter", bearerSaved: true, savedSecretHeaders: [], needsReconnect: false },
+    p_groq: { profileId: "p_groq", bearerSaved: true, savedSecretHeaders: [], needsReconnect: false },
   },
   snapshot: {
     brand: {
@@ -299,17 +312,20 @@ const state: MockState = {
       vocabularyHints: "",
       microphoneId: null,
       advanced: { temperature: 0, beamSize: null, wordTimestamps: false, noContext: true, noSpeechThreshold: 0.6, threads: 0 },
-      polishEnabled: false,
-      activeProfileId: "p_openrouter",
+      polishEnabled: cloudMode === "on",
+      activeProfileId: cloudMode === "none" ? null : "p_groq",
       shortcuts: defaultShortcuts,
       fnGestureEnabled: os === "macos",
       retention: "keep",
       launchAtLogin: true,
       reducedMotion: "system",
+      theme: "system",
       soundsEnabled: true,
-      transcriptionEngine: "local",
-      cloudProfileId: null,
+      transcriptionEngine: cloudMode === "on" ? "cloud" : "local",
+      cloudProfileId: cloudMode === "on" ? "p_groq" : null,
       cloudModel: "whisper-large-v3-turbo",
+      polishStyle: "clean",
+      polishInstructions: "",
     },
     permissions,
     engine: setupMode
@@ -743,12 +759,16 @@ export async function handleMockCommand(cmd: string, a: Record<string, unknown>)
       const c = state.creds[prof.id] ?? { profileId: prof.id, bearerSaved: false, savedSecretHeaders: [], needsReconnect: false };
       if (prev && new URL(prev.baseUrl).origin !== new URL(prof.baseUrl).origin && c.bearerSaved) c.needsReconnect = true;
       state.creds[prof.id] = c;
+      updateSettings({});
       return delay(structuredClone(prof), 150);
     }
     case "delete_profile":
       state.profiles = state.profiles.filter((p) => p.id !== id);
       delete state.creds[id];
-      if (state.snapshot.settings.activeProfileId === id) updateSettings({ activeProfileId: null, polishEnabled: false });
+      updateSettings({
+        ...(state.snapshot.settings.activeProfileId === id && { activeProfileId: null, polishEnabled: false }),
+        ...(state.snapshot.settings.cloudProfileId === id && { cloudProfileId: null, transcriptionEngine: "local" as const }),
+      });
       return delay(undefined);
     case "set_active_profile":
       return delay(updateSettings({ activeProfileId: a.id as string | null }));
@@ -791,6 +811,33 @@ export async function handleMockCommand(cmd: string, a: Record<string, unknown>)
         900,
       );
     }
+
+    case "connect_cloud": {
+      const kind = a.kind as "groq";
+      if (String(a.key).includes("bad")) return delay(null, 700).then(() => Promise.reject("The service did not accept this key. Copy the whole key and try again."));
+      const p = mockProfile(kind);
+      state.profiles = [...state.profiles.filter((x) => x.id !== p.id), p];
+      state.creds[p.id] = { profileId: p.id, bearerSaved: true, savedSecretHeaders: [], needsReconnect: false };
+      updateSettings({
+        ...(a.usePolish ? { activeProfileId: p.id, polishEnabled: true } : {}),
+        ...(a.useSpeech ? { cloudProfileId: p.id, transcriptionEngine: "cloud" as const, cloudModel: mockModels(kind).speech[0].id } : {}),
+      });
+      return delay(structuredClone(p), 900);
+    }
+    case "cloud_models":
+      return delay(mockModels(state.profiles.find((p) => p.id === a.profileId)?.kind ?? "groq"), 250);
+    case "test_cloud": {
+      const s = state.snapshot.settings;
+      return delay<CloudTest>(
+        {
+          speech: s.transcriptionEngine === "cloud" ? { ok: true, message: "Speech to text works.", latencyMs: 640 } : null,
+          polish: s.polishEnabled ? { ok: true, message: "AI polish works.", latencyMs: 380 } : null,
+        },
+        900,
+      );
+    }
+    case "preview_polish":
+      return delay("Can you send me the report by Thursday, and also book a room for five people?", 700);
 
     case "open_main":
       emit({ kind: "navigate", page: a.page as "home" });

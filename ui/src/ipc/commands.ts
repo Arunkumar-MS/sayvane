@@ -4,6 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSnapshot,
   AudioInput,
+  CloudModels,
+  CloudService,
+  CloudTest,
   ConnectionResult,
   CredentialStatus,
   ExportFormat,
@@ -82,6 +85,15 @@ export const api = {
     invoke<CredentialStatus>("delete_credential", { profileId, name }),
   refreshProviderModels: (profileId: string) => invoke<ModelSummary[]>("refresh_provider_models", { profileId }),
   testConnection: (profileId: string) => invoke<ConnectionResult>("test_connection", { profileId }),
+
+  // One-step cloud setup
+  /** Checks the key, picks models, saves it and turns on what was asked for. */
+  connectCloud: (kind: CloudService, key: string, useSpeech: boolean, usePolish: boolean) =>
+    invoke<ProviderProfile>("connect_cloud", { kind, key, useSpeech, usePolish }),
+  cloudModels: (profileId: string) => invoke<CloudModels>("cloud_models", { profileId }),
+  testCloud: () => invoke<CloudTest>("test_cloud"),
+  /** Runs unsaved instructions on sample text. */
+  previewPolish: (instructions: string, sample: string) => invoke<string>("preview_polish", { instructions, sample }),
 
   // Windows & misc
   openMain: (page: Page) => invoke<void>("open_main", { page }),

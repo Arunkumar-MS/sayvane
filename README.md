@@ -27,8 +27,8 @@ else's server, need an account, or only work inside their own window.
 
 Sayvane is built on a few simple promises:
 
-- **Your voice never leaves your computer.** Recognition runs locally and works offline
-  once a model is installed. No account, no subscription, no backend.
+- **Your voice stays on your computer unless you choose the cloud.** Recognition runs
+  locally and works offline once a model is installed. No account, no subscription, no backend.
 - **It works in every app.** Slack, Mail, VS Code, your browser: wherever the cursor is.
 - **Nothing is lost.** Every recording is saved before anything else happens, so a crash,
   a closed laptop, or a failed AI request never costs you what you said.
@@ -43,7 +43,8 @@ Sayvane is built on a few simple promises:
 | 🎙️ **Hold-to-talk & hands-free** | Hold <kbd>fn</kbd> (Mac) or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> (Windows) to talk; double-tap for hands-free. All shortcuts are configurable. |
 | 🫧 **Floating bar** | A small capsule above the Dock/taskbar with a live waveform. It never steals focus from the app you're typing in. |
 | 🔒 **Local recognition** | Five model sizes, from 78 MB to 1.6 GB, all verified by SHA-256 before use. |
-| ✨ **Optional AI polish** | Removes filler and repetition, fixes grammar and punctuation. Never summarizes or answers. |
+| ✨ **Optional AI polish** | Removes filler and repetition, fixes grammar and punctuation. Pick a style or write your own instructions. |
+| ☁️ **Optional cloud speech** | Faster speech to text with one key from Groq, OpenRouter or OpenAI. |
 | 🗂️ **History** | Search, copy, recover, retry, compare the original and polished text, and export TXT, JSON, SRT, VTT or TSV. |
 | 📁 **File transcription** | Import WAV, MP3, M4A, FLAC or OGG files and get timed subtitles. |
 | 🛡️ **Safe insertion** | Refuses password fields, pauses if you switch apps, pastes at most once, and puts your old clipboard back. |
@@ -62,9 +63,17 @@ Download the installer for your computer from
    **Do Nothing**, so <kbd>fn</kbd> is free for dictation.
 4. Click into any text field, hold the shortcut, speak, and let go.
 
-> Development builds are not yet signed with an Apple Developer ID. If macOS blocks the
-> app on first launch, right-click it and choose **Open**. After installing a newer build,
-> use **Settings › Privacy › Reset access** if permissions show "Not allowed".
+### If your computer blocks the app
+
+Sayvane is not signed with Apple or Microsoft yet.
+
+- **Mac:** run `curl -fsSL https://sayvane.vercel.app/install.sh | sh` in Terminal. Or open the
+  app once, then go to System Settings › Privacy & Security and press **Open Anyway**.
+  After installing a newer build, use **Settings › Privacy › Reset access** if permissions
+  show "Not allowed".
+- **Windows, "Windows protected your PC":** press **More info**, then **Run anyway**.
+- **Windows, "Smart App Control blocked an app":** that PC only runs signed apps, so Sayvane
+  cannot be installed on it until it is signed. See [docs/release.md](docs/release.md).
 
 ### Run from source
 
@@ -126,22 +135,30 @@ leave the hash out.
 Other recognition options, such as language, translation, vocabulary hints, beam search
 and threads, are under **Settings › Dictation › Advanced**.
 
-## AI polishing (optional)
+## Cloud AI (optional)
 
-Off by default. With it off, no transcript text ever leaves your computer. To turn it on,
-open **Settings › AI Polish**, add a provider, save its key, and pick a model:
+Off by default. One key turns on both features. Open **Settings › Cloud AI**, pick a service,
+paste its key and press **Connect**. Sayvane checks the key, picks working models and runs a
+quick test.
 
-| Provider | Base URL | Notes |
-| --- | --- | --- |
-| OpenRouter | `https://openrouter.ai/api/v1` | Hundreds of models, one key |
-| Groq | `https://api.groq.com/openai/v1` | Fast hosted models; also Whisper (`whisper-large-v3-turbo`) for optional cloud transcription. If offline or out of free quota, Sayvane falls back to the local model |
-| Any OpenAI-compatible API | your URL | Bearer key or custom headers |
-| Organization gateway | your URL | Uses your system's certificate trust |
-| Local server (Ollama, LM Studio…) | `http://127.0.0.1:11434/v1` | No cloud account needed |
+| Service | Speech to text | AI polish | Cost |
+| --- | --- | --- | --- |
+| [Groq](https://console.groq.com/keys) | Whisper | Yes | Has a free tier |
+| [OpenRouter](https://openrouter.ai/keys) | Models that accept audio | Yes | Speech needs credit |
+| [OpenAI](https://platform.openai.com/api-keys) | Yes | Yes | Needs credit |
 
-Keys are stored in the macOS Keychain or Windows Credential Manager, never in files.
-Only the current transcript is sent: no audio, no History, no app names. If the provider
-fails or times out (15 s), your original text is used and nothing is lost.
+**Cloud speech to text** sends each recording to the service. If it cannot be reached or the
+quota runs out, an installed local model takes over.
+
+**AI polish** sends the text of the current transcript. Pick a style (Clean up, Professional,
+Casual, Bullet points) or choose **My own** to write your own instructions, and try them on
+sample text before saving. If the service fails or times out (15 s), your original text is used.
+
+Under **Advanced** you can add any OpenAI-compatible API, a company gateway, or a local server
+such as Ollama or LM Studio (`http://127.0.0.1:11434/v1`).
+
+Keys are stored in the macOS Keychain or Windows Credential Manager, never in files. History,
+clipboard contents and app names are never sent.
 
 ## How it works
 
@@ -193,7 +210,7 @@ src-tauri/src/    Rust core
   insertion.rs      safe paste procedure shared by all platforms
   platform/         macOS and Windows adapters
   speech/           speech-worker client and verified model manager
-  providers.rs      optional AI polishing
+  providers.rs      optional cloud speech and AI polishing
 speech-worker/    C++ recognition worker and its JSON protocol
 models/           model manifest (URLs, sizes, SHA-256)
 docs/             development, release and compatibility notes

@@ -1,0 +1,67 @@
+name: Set up the build
+description: Node, Rust and the speech worker for one target. The worker is only rebuilt when its sources change.
+
+inputs:
+  target:
+    description: Rust target triple
+    required: true
+  cache-key:
+    description: Separates Rust caches that hold different kinds of builds
+    required: true
+  test-model:
+    description: Always fetch the small speech model used by tests
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22.18.0
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+
+    - name: Rust toolchain
+      shell: bash
+      run: |
+        rustup toolchain install 1.99.1 --profile minimal --target ${{ inputs.target }}
+        rustup default 1.99.1
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: src-tauri -> target
+        key: ${{ inputs.cache-key }}-${{ inputs.target }}
+        cache-on-failure: true
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    - name: Cached speech worker
+      id: worker
+      uses: actions/cache@v5
+      with:
+        path: src-tauri/binaries/sayvane-speech-${{ inputs.target }}*
+        key: worker-${{ inputs.target }}-${{ hashFiles('speech-worker/**', 'scripts/build-worker.*') }}
+    - name: Build speech worker
+      if: steps.worker.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = "macOS" ]; then
+          scripts/build-worker.sh ${{ inputs.target }}
+        else
+          pwsh scripts/build-worker.ps1 -Target ${{ inputs.target }}
+        fi
+
+    # The Windows ARM64 image has no Python.
+    - uses: actions/setup-python@v6
+      if: steps.worker.outputs.cache-hit != 'true' && inputs.target == 'aarch64-pc-windows-msvc'
+      with:
+        python-version: "3.12"
+    - name: Test model
+      if: steps.worker.outputs.cache-hit != 'true' || inputs.test-model == 'true'
+      shell: bash
+      run: echo "SAYVANE_TEST_MODEL=$(scripts/fetch-test-model.sh "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+    # The Intel Mac worker is built on Apple Silicon, so the workflow tries it separately.
+    - name: Try the new worker
+      if: steps.worker.outputs.cache-hit != 'true' && inputs.target != 'x86_64-apple-darwin'
+      shell: bash
+      run: python3 -I speech-worker/tests/smoke.py --worker "$(ls src-tauri/binaries/sayvane-speech-${{ inputs.target }}*)" --model "$SAYVANE_TEST_MODEL"
