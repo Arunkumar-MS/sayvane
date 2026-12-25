@@ -109,8 +109,8 @@ jobs:
       matrix:
         include:
           - { name: Mac Apple Silicon, runner: macos-15, target: aarch64-apple-darwin, asset: Sayvane-macOS-AppleSilicon.dmg }
-          # Built on Apple Silicon: GitHub's Intel Macs take about twice as long.
-          - { name: Mac Intel, runner: macos-15, target: x86_64-apple-darwin, asset: Sayvane-macOS-Intel.dmg }
+          # A real Intel Mac, so the speech worker is tried on the processor it ships for.
+          - { name: Mac Intel, runner: macos-15-intel, target: x86_64-apple-darwin, asset: Sayvane-macOS-Intel.dmg }
           - { name: Windows x64, runner: windows-2022, target: x86_64-pc-windows-msvc, arch: x64, asset: Sayvane-Windows-x64-Setup.exe }
           - { name: Windows 32-bit, runner: windows-2022, target: i686-pc-windows-msvc, arch: x86, asset: Sayvane-Windows-x86-Setup.exe }
           - { name: Windows ARM64, runner: windows-11-arm, target: aarch64-pc-windows-msvc, arch: arm64, asset: Sayvane-Windows-ARM64-Setup.exe }
