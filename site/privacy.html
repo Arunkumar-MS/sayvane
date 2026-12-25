@@ -9,7 +9,7 @@
   <link rel="preload" href="/assets/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
   <title>Privacy | Sayvane</title>
-  <meta name="description" content="How Sayvane handles your voice and text. Recognition runs on your computer, recordings stay in local History, and nothing is sent anywhere unless you turn on AI polish.">
+  <meta name="description" content="How Sayvane handles your voice and text. Recognition runs on your computer, recordings stay in local History, and nothing is sent anywhere unless you turn on a cloud feature.">
   <link rel="canonical" href="https://sayvane.vercel.app/privacy">
   <meta property="og:title" content="Privacy | Sayvane">
   <meta property="og:image" content="https://sayvane.vercel.app/assets/og.png">
@@ -25,8 +25,8 @@
   <main id="main" class="doc">
     <div class="container doc-inner">
       <p class="kicker caption-3">Privacy</p>
-      <h1 class="heading-2">Your words stay<br>on your computer.</h1>
-      <p class="body-lg">Last updated 7 November 2026. This page explains what the Sayvane desktop app does with your data. This website itself sets no cookies and runs no analytics.</p>
+      <h1 class="heading-2">Your words stay on your<br>computer unless you choose.</h1>
+      <p class="body-lg">Last updated 25 December 2026. This page explains what the Sayvane desktop app does with your data. This website itself sets no cookies and runs no analytics.</p>
 
       <h2 class="heading-5">What stays on your computer</h2>
       <ul class="never body-6">
@@ -38,7 +38,9 @@
 
       <h2 class="heading-5">What can leave it, and only if you choose</h2>
       <p class="body-6"><strong>Downloading a speech model.</strong> Models are fetched only when you start an install, and each file is checked against a published checksum. You can import a model file instead on machines that stay offline.</p>
-      <p class="body-6"><strong>AI polish.</strong> Off by default. A saved API key alone does not turn it on. When you enable it, Sayvane sends only the text of the current transcript, with fixed editing instructions, to the provider you selected. It never sends your audio, your History, the contents of the field you are typing in, your clipboard, or app names. What that provider does with the text is governed by its own policy.</p>
+      <p class="body-6"><strong>Cloud speech to text.</strong> Off by default. When you turn it on, Sayvane sends each recording, along with your vocabulary hints and language choice, to the service you connected, and gets the text back. If that service can't be reached, a speech model installed on your computer takes over.</p>
+      <p class="body-6"><strong>AI polish.</strong> Off by default. When you turn it on, Sayvane sends the text of the current transcript and your polish instructions to the service you connected.</p>
+      <p class="body-6">Pressing Test sends a short sample clip and a made-up sentence, never your own recordings. Neither feature sends your History, the contents of the field you are typing in, your clipboard, or app names. What that service does with what it receives is governed by its own policy. Your key is kept in the macOS Keychain or Windows Credential Manager.</p>
 
       <h2 class="heading-5">What Sayvane never does</h2>
       <ul class="never body-6">

@@ -6,7 +6,6 @@ import { cx } from "../lib/cx";
 export function Header({ title }: { title: string }) {
   const session = useStore((s) => s.snapshot!.session);
   const polish = useStore((s) => s.snapshot!.settings.polishEnabled);
-  const hasProfile = useStore((s) => s.snapshot!.settings.activeProfileId !== null);
   const engineState = useStore((s) => s.snapshot!.engine.state);
   const status: StatusPill =
     session.phase === "idle" && engineState === "noModel"
@@ -14,11 +13,7 @@ export function Header({ title }: { title: string }) {
       : session.phase === "idle" && engineState === "loading"
         ? { label: "Loading model", tone: "progress", icon: "spinner" }
         : sessionStatus(session);
-  const tip = polish
-    ? "On — only the transcript text is sent to your chosen provider for polishing"
-    : hasProfile
-      ? "Off — transcripts never leave this computer"
-      : "Off — transcripts never leave this computer. Turn on to set up a provider.";
+  const tip = polish ? "On. The text of what you say is sent to your AI service to be tidied up." : "Off. What you say is typed as it was heard.";
 
   return (
     <header className="header" data-tauri-drag-region>

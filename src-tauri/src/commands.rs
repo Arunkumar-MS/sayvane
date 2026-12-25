@@ -205,7 +205,7 @@ pub fn update_settings(app: AppHandle, core: State<CoreRef>, patch: SettingsPatc
         shell::set_polish(core.inner(), true)?;
     }
     let launch = patch.launch_at_login;
-    let model_changed = patch.model_id.is_some();
+    let model_changed = patch.model_id.is_some() || patch.transcription_engine == Some(TranscriptionEngine::Local);
     let shortcuts_changed = patch.shortcuts.is_some() || patch.fn_gesture_enabled.is_some();
     if let Some(m) = &patch.model_id {
         crate::speech::models::find(m).ok_or("Unknown model.")?;
@@ -331,12 +331,19 @@ pub fn save_profile(core: State<CoreRef>, profile: ProviderProfile) -> R<Provide
 #[tauri::command]
 pub fn delete_profile(core: State<CoreRef>, id: String) -> R<()> {
     core.profiles.lock().remove(&id, &core.vault)?;
-    if core.settings().active_profile_id.as_deref() == Some(&id) {
+    let s = core.settings();
+    if s.active_profile_id.as_deref() == Some(&id) {
+        core.update_settings(SettingsPatch { active_profile_id: Some(None), ..Default::default() })?;
+        shell::set_polish(core.inner(), false)?;
+    }
+    if s.cloud_profile_id.as_deref() == Some(&id) {
+        // Fall back to this computer instead of failing the next dictation.
         core.update_settings(SettingsPatch {
-            active_profile_id: Some(None),
-            polish_enabled: Some(false),
+            cloud_profile_id: Some(None),
+            transcription_engine: Some(TranscriptionEngine::Local),
             ..Default::default()
         })?;
+        core.warm_in_background();
     }
     emit_provider(&core);
     Ok(())
@@ -403,6 +410,105 @@ pub async fn test_connection(core: State<'_, CoreRef>, profile_id: String) -> R<
     let p = profile(&core, &profile_id)?;
     let store = core.profiles.lock().clone();
     Ok(crate::providers::test_connection(&core.http, &store, &core.vault, &p).await)
+}
+
+// ---------- one-step cloud setup ----------
+
+/// Checks a pasted key, picks working models, saves everything and turns on what the
+/// user asked for. Nothing changes unless the service accepts the key.
+#[tauri::command]
+pub async fn connect_cloud(
+    core: State<'_, CoreRef>,
+    kind: ProviderKind,
+    key: String,
+    use_speech: bool,
+    use_polish: bool,
+) -> R<ProviderProfile> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err("Paste your key first.".into());
+    }
+    if !crate::providers::is_guided(kind) {
+        return Err("Choose Groq, OpenRouter or OpenAI.".into());
+    }
+    if let Some(found) = crate::providers::kind_of_key(key).filter(|k| *k != kind) {
+        // Never hand one company's key to another.
+        return Err(format!("That is a key for {}. Choose it above and try again.", crate::providers::preset(found).label));
+    }
+    let store = core.profiles.lock().clone();
+    let (profile, models) =
+        crate::providers::try_key(&core.http, &store, kind, key).await.map_err(|e| crate::providers::describe(&e))?;
+    let speech_model = models.speech.first().map(|m| m.id.clone());
+    if use_speech && speech_model.is_none() && !use_polish {
+        return Err(format!("{} has no speech model for this key.", profile.label));
+    }
+
+    core.vault.set(&bearer_account(&profile.id), key)?;
+    let saved = {
+        let mut profiles = core.profiles.lock();
+        let saved = profiles.upsert(profile)?;
+        profiles.bind_origin(&saved)?;
+        saved
+    };
+    let mut patch = SettingsPatch::default();
+    if use_polish {
+        patch.active_profile_id = Some(Some(saved.id.clone()));
+    }
+    if let Some(model) = speech_model.filter(|_| use_speech) {
+        let cur = core.settings();
+        let keep = cur.cloud_profile_id.as_deref() == Some(&saved.id) && models.speech.iter().any(|m| m.id == cur.cloud_model);
+        patch.cloud_profile_id = Some(Some(saved.id.clone()));
+        patch.transcription_engine = Some(TranscriptionEngine::Cloud);
+        if !keep {
+            patch.cloud_model = Some(model);
+        }
+    }
+    core.update_settings(patch)?;
+    if use_polish {
+        shell::set_polish(core.inner(), true)?;
+    }
+    Ok(saved)
+}
+
+/// Speech and polish models the connected service offers right now.
+#[tauri::command]
+pub async fn cloud_models(core: State<'_, CoreRef>, profile_id: String) -> R<CloudModels> {
+    let p = profile(&core, &profile_id)?;
+    let store = core.profiles.lock().clone();
+    crate::providers::cloud_models(&core.http, &store, &core.vault, &p).await.map_err(|e| crate::providers::describe(&e))
+}
+
+/// Tries the features that are on, with a bundled clip and a made-up sentence.
+#[tauri::command]
+pub async fn test_cloud(core: State<'_, CoreRef>) -> R<CloudTest> {
+    let s = core.settings();
+    let store = core.profiles.lock().clone();
+    let find = |id: &Option<String>| id.as_deref().and_then(|id| store.get(id).cloned());
+    let speech = if s.transcription_engine == TranscriptionEngine::Cloud { find(&s.cloud_profile_id) } else { None };
+    let polish = if s.polish_enabled { find(&s.active_profile_id) } else { None };
+    let mut out = CloudTest::default();
+    if let Some(p) = speech {
+        out.speech = Some(
+            crate::providers::test_speech(&core.http, &store, &core.vault, &p, &s.cloud_model, &core.paths.work).await,
+        );
+    }
+    if let Some(p) = polish {
+        out.polish = Some(crate::providers::test_connection(&core.http, &store, &core.vault, &p).await);
+    }
+    Ok(out)
+}
+
+/// Runs unsaved polish instructions on sample text the user can see and edit.
+#[tauri::command]
+pub async fn preview_polish(core: State<'_, CoreRef>, instructions: String, sample: String) -> R<String> {
+    let id = core.settings().active_profile_id.ok_or("Connect a service first.")?;
+    let p = profile(&core, &id)?;
+    if sample.trim().is_empty() {
+        return Err("Type something to try it on.".into());
+    }
+    let store = core.profiles.lock().clone();
+    let job = crate::providers::PolishJob { profile: &p, instructions: &instructions, transcript: &sample };
+    crate::providers::polish(&core.http, &store, &core.vault, job).await.map_err(|e| crate::providers::describe(&e))
 }
 
 // ---------- windows & misc ----------

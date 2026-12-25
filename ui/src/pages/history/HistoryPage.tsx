@@ -71,7 +71,7 @@ export function HistoryPage() {
           icon={<Upload size={14} aria-hidden />}
           onClick={async () => {
             const n = await attempt("Couldn't import audio", api.importAudio);
-            if (n) toast(n === 1 ? "1 file queued" : `${n} files queued`, "info", "Imports are transcribed on this computer, one at a time.");
+            if (n) toast(n === 1 ? "1 file queued" : `${n} files queued`, "info", "Files are transcribed one at a time.");
           }}
         >
           Import audio

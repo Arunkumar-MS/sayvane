@@ -189,7 +189,7 @@ pub fn set_polish(core: &CoreRef, enabled: bool) -> Result<Settings, String> {
             .is_some_and(|p| !p.model_id.is_empty());
         if !configured {
             show_main(&core.app, Page::Settings);
-            return Err("Choose an AI provider and model in Settings › AI Polish first.".into());
+            return Err("Connect a service in Settings › Cloud AI first.".into());
         }
     }
     let s = core.update_settings(SettingsPatch { polish_enabled: Some(enabled), ..Default::default() })?;
@@ -721,6 +721,8 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let core = Core::new(app.clone(), paths);
     app.manage(core.clone());
     core.reconcile();
+    // Before any window exists, so none of them opens in the wrong colors.
+    core.apply_theme();
 
     let tray = build_tray(app, &core)?;
     app.manage(tray);
@@ -765,7 +767,8 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     // First launch, or anything needing attention: open Home.
     let s = core.settings();
-    let needs_setup = !core.models.is_installed(&s.model_id) || core.permissions.lock().microphone != PermissionState::Granted;
+    let can_hear = core.cloud_speech_ready(&s) || core.models.is_installed(&s.model_id);
+    let needs_setup = !can_hear || core.permissions.lock().microphone != PermissionState::Granted;
     if needs_setup || core.storage_error.lock().is_some() {
         show_main(app, Page::Home);
     } else {

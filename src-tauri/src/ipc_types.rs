@@ -381,6 +381,16 @@ pub enum ReducedMotion {
     Full,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemePreference {
+    /// Follows the computer's light or dark setting.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -398,6 +408,8 @@ pub struct Settings {
     pub retention: RetentionPolicy,
     pub launch_at_login: bool,
     pub reduced_motion: ReducedMotion,
+    #[serde(default)]
+    pub theme: ThemePreference,
     pub sounds_enabled: bool,
     /// Where speech is recognized. `Cloud` uploads the recording to the chosen provider.
     #[serde(default)]
@@ -408,9 +420,22 @@ pub struct Settings {
     /// Hosted speech model, e.g. `whisper-large-v3-turbo`.
     #[serde(default = "default_cloud_model")]
     pub cloud_model: String,
+    /// A style id from `polish-styles.json`, or `custom` for `polish_instructions`.
+    #[serde(default = "default_polish_style")]
+    pub polish_style: String,
+    /// The user's own polish instructions, kept even while a ready-made style is in use.
+    #[serde(default)]
+    pub polish_instructions: String,
 }
 
 pub const DEFAULT_CLOUD_MODEL: &str = "whisper-large-v3-turbo";
+
+pub const DEFAULT_POLISH_STYLE: &str = "clean";
+pub const CUSTOM_POLISH_STYLE: &str = "custom";
+
+fn default_polish_style() -> String {
+    DEFAULT_POLISH_STYLE.into()
+}
 
 fn default_cloud_model() -> String {
     DEFAULT_CLOUD_MODEL.into()
@@ -443,11 +468,14 @@ pub struct SettingsPatch {
     pub retention: Option<RetentionPolicy>,
     pub launch_at_login: Option<bool>,
     pub reduced_motion: Option<ReducedMotion>,
+    pub theme: Option<ThemePreference>,
     pub sounds_enabled: Option<bool>,
     pub transcription_engine: Option<TranscriptionEngine>,
     #[serde(default, deserialize_with = "double_option")]
     pub cloud_profile_id: Option<Option<String>>,
     pub cloud_model: Option<String>,
+    pub polish_style: Option<String>,
+    pub polish_instructions: Option<String>,
 }
 
 /// Distinguishes a missing field (no change) from an explicit `null` (clear the value).
@@ -502,6 +530,7 @@ pub struct PermissionStatus {
 pub enum ProviderKind {
     Openrouter,
     Groq,
+    Openai,
     Compatible,
     Organization,
     Local,
@@ -554,6 +583,31 @@ pub struct ConnectionResult {
     pub ok: bool,
     pub message: String,
     pub latency_ms: Option<u64>,
+}
+
+/// One hosted model on the cloud setup screen.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudModel {
+    pub id: String,
+    pub label: String,
+    pub recommended: bool,
+    pub popular: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudModels {
+    pub speech: Vec<CloudModel>,
+    pub polish: Vec<CloudModel>,
+}
+
+/// Result of a live check of whatever the user turned on. `None` means not in use.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudTest {
+    pub speech: Option<ConnectionResult>,
+    pub polish: Option<ConnectionResult>,
 }
 
 // ---------- Snapshot & events ----------
@@ -650,6 +704,7 @@ mod tests {
         assert_eq!(enum_from_str::<ProcessingState>("noSpeech"), Some(ProcessingState::NoSpeech));
         assert_eq!(enum_to_str(&ProviderKind::Openrouter), "openrouter");
         assert_eq!(enum_to_str(&ProviderKind::Groq), "groq");
+        assert_eq!(enum_to_str(&ProviderKind::Openai), "openai");
         assert_eq!(enum_to_str(&TranscriptionEngine::Cloud), "cloud");
     }
 

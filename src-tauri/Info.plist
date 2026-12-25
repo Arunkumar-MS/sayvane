@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Sayvane records your voice only while you dictate, and transcribes it on this Mac.</string>
+  <string>Sayvane records your voice only while you dictate, to turn it into text.</string>
   <key>LSUIElement</key>
   <false/>
   <key>NSHighResolutionCapable</key>

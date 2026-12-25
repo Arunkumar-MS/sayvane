@@ -206,19 +206,47 @@ impl Core {
             crate::settings::apply_patch(&cur, patch)?
         };
         crate::settings::save(&self.paths.settings_file(), &next).map_err(|e| format!("Settings could not be saved: {e}"))?;
-        *self.settings.lock() = next.clone();
+        let before = std::mem::replace(&mut *self.settings.lock(), next.clone());
+        if before.theme != next.theme {
+            self.apply_theme();
+        }
         self.emit(AppEvent::SettingsChanged { settings: next.clone() });
         self.refresh_engine_status();
         Ok(next)
     }
 
+    /// Themes the window frame, menus and pages together: the pages' dark styles follow
+    /// `prefers-color-scheme`, which the webview takes from here.
+    pub fn apply_theme(&self) {
+        self.app.set_theme(match self.settings.lock().theme {
+            ThemePreference::System => None,
+            ThemePreference::Light => Some(tauri::Theme::Light),
+            ThemePreference::Dark => Some(tauri::Theme::Dark),
+        });
+    }
+
     // ---------- engine ----------
+
+    /// Cloud speech is selected and its provider still exists, so no local model is needed.
+    pub fn cloud_speech_ready(&self, s: &Settings) -> bool {
+        s.transcription_engine == TranscriptionEngine::Cloud
+            && s.cloud_profile_id.as_deref().is_some_and(|id| self.profiles.lock().get(id).is_some())
+    }
 
     pub fn refresh_engine_status(&self) {
         let s = self.settings();
+        let cloud = self.cloud_speech_ready(&s);
         let installed = self.models.is_installed(&s.model_id);
         let loaded = self.speech.loaded_model();
-        let next = if !installed {
+        let next = if cloud {
+            let busy = self.engine.lock().state == EngineState::Busy;
+            EngineStatus {
+                state: if busy { EngineState::Busy } else { EngineState::Ready },
+                model_id: Some(s.cloud_model.clone()),
+                backend: self.speech.backend(),
+                message: None,
+            }
+        } else if !installed {
             EngineStatus {
                 state: EngineState::NoModel,
                 model_id: Some(s.model_id.clone()),
@@ -263,6 +291,10 @@ impl Core {
         let me = self.clone();
         std::thread::spawn(move || {
             let s = me.settings();
+            // With cloud speech the local model is only a backup; load it if it is needed.
+            if me.cloud_speech_ready(&s) {
+                return;
+            }
             let Some(path) = me.models.path_if_installed(&s.model_id) else { return };
             if me.speech.loaded_model().as_deref() == Some(path.as_path()) {
                 return;
@@ -483,6 +515,7 @@ impl Core {
         let defaults = Settings::default();
         let _ = crate::settings::save(&self.paths.settings_file(), &defaults);
         *self.settings.lock() = defaults.clone();
+        self.apply_theme();
         self.emit(AppEvent::HistoryCleared);
         self.emit(AppEvent::SettingsChanged { settings: defaults });
         if failures > 0 {

@@ -58,7 +58,7 @@ describe("sessionStatus", () => {
   const s = { phase: "idle" as const, sessionId: null, generation: 0, mode: null, elapsedMs: null, destinationLabel: null, cancelPending: false, result: null, busyReason: null };
   it("labels phases", () => {
     expect(sessionStatus(s).label).toBe("Ready");
-    expect(sessionStatus({ ...s, phase: "transcribing" }).label).toBe("Transcribing locally");
+    expect(sessionStatus({ ...s, phase: "transcribing" }).label).toBe("Transcribing");
     expect(sessionStatus({ ...s, phase: "polishing" }).label).toBe("Polishing");
     expect(sessionStatus({ ...s, phase: "result", result: { tone: "warning", message: "AI unavailable; original text used", dictationId: null, canCopy: true } })).toMatchObject({
       label: "AI unavailable; original text used",

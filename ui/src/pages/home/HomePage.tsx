@@ -28,7 +28,7 @@ function Greeting() {
     <div className="greeting">
       <h2 className="greeting-title">{greeting()}</h2>
       <p className="greeting-text">
-        Put your cursor in any text field and speak — {brand} transcribes on this computer and types it for you.
+        Put your cursor in any text field and speak. {brand} types it for you.
       </p>
     </div>
   );

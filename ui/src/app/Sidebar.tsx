@@ -6,6 +6,7 @@ import { Keycaps } from "../components/ui";
 import { cx } from "../lib/cx";
 import type { Page } from "../ipc/types";
 import { formatCount } from "../lib/format";
+import { cloudSpeechOn, connections } from "../state/cloud";
 
 export function Sidebar() {
   const page = useStore((s) => s.page);
@@ -79,6 +80,9 @@ function ShortcutHint() {
 
 function EngineStatusLine() {
   const engine = useStore((s) => s.snapshot!.engine);
+  const settings = useStore((s) => s.snapshot!.settings);
+  const profiles = useStore((s) => s.profiles);
+  const cloud = cloudSpeechOn(settings, profiles);
   const { label, tone } =
     engine.state === "ready" || engine.state === "cold"
       ? { label: "Ready", tone: "ok" }
@@ -93,7 +97,7 @@ function EngineStatusLine() {
     <div className="engine-line" role="status" aria-live="polite" title={engine.message ?? undefined}>
       <span className={cx("engine-dot", `is-${tone}`)} aria-hidden />
       <span className="engine-text">
-        <span className="engine-caption">Local speech engine</span>
+        <span className="engine-caption">{cloud ? `Cloud speech · ${connections(settings, profiles).speech!.label}` : "Local speech engine"}</span>
         <span className="engine-state">{label}</span>
       </span>
     </div>

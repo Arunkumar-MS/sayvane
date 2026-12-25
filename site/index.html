@@ -14,7 +14,7 @@
   <meta property="og:site_name" content="Sayvane">
   <meta property="og:url" content="https://sayvane.vercel.app/">
   <meta property="og:title" content="Sayvane | Say it the way you mean it">
-  <meta property="og:description" content="Hold one key and speak. Sayvane types your words into any app on your Mac or PC, and recognition happens on your computer, not in the cloud.">
+  <meta property="og:description" content="Hold one key and speak. Sayvane types your words into any app on your Mac or PC, and recognition happens on your computer unless you choose the cloud.">
   <meta property="og:image" content="https://sayvane.vercel.app/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -56,7 +56,7 @@
         "@type": "SoftwareApplication",
         "@id": "https://sayvane.vercel.app/#app",
         "name": "Sayvane",
-        "description": "Desktop dictation app for macOS and Windows. Hold a shortcut, speak, and your words are typed into the field you were using. Speech recognition runs locally and works offline once a model is installed. Optional AI polishing uses a provider you choose and is off by default.",
+        "description": "Desktop dictation app for macOS and Windows. Hold a shortcut, speak, and your words are typed into the field you were using. Speech recognition runs locally and works offline once a model is installed. Optional cloud speech to text and AI polishing use a service you choose and are off by default.",
         "applicationCategory": "ProductivityApplication",
         "applicationSubCategory": "Speech to text",
         "operatingSystem": "macOS 13 or later (Apple Silicon and Intel), Windows 10 22H2 or Windows 11 (64-bit), Windows 10 22H2 (32-bit), Windows 11 on ARM64",
@@ -75,7 +75,8 @@
           "Floating recording bar that never steals focus",
           "Never presses Enter or Send",
           "Searchable local History with recovery of saved recordings",
-          "Optional AI polishing through OpenRouter, a compatible API, or a local server"
+          "Optional cloud speech to text and AI polishing with one key from Groq, OpenRouter or OpenAI",
+          "Ready-made polish styles, or your own instructions"
         ],
         "publisher": { "@id": "https://sayvane.vercel.app/#org" }
       },
@@ -84,13 +85,13 @@
         "@id": "https://sayvane.vercel.app/#faq",
         "mainEntity": [
           { "@type": "Question", "name": "Does Sayvane work offline?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Once you install a speech model, recognition runs entirely on your computer and works with the network disconnected. Models download only when you start the install, and you can also import a model file on machines that are always offline." } },
-          { "@type": "Question", "name": "Is my voice sent to the cloud?", "acceptedAnswer": { "@type": "Answer", "text": "No. Audio is recorded and transcribed on your computer and saved in your local History. Nothing leaves the machine unless you turn on AI polishing, and even then only the text of the current transcript is sent to the provider you chose. Audio, History, clipboard contents and app names are never sent." } },
+          { "@type": "Question", "name": "Is my voice sent to the cloud?", "acceptedAnswer": { "@type": "Answer", "text": "Not unless you choose it. By default, audio is recorded and transcribed on your computer and saved in your local History. If you turn on cloud speech to text, each recording is sent to the service you connected. If you turn on AI polish, the text of the current transcript is sent. Both are off until you turn them on. History, clipboard contents and app names are never sent." } },
           { "@type": "Question", "name": "Which apps can I dictate into?", "acceptedAnswer": { "@type": "Answer", "text": "Any app with an editable text field: browsers, mail, chat apps, notes, editors and Electron apps. Sayvane inserts text into the field you were typing in when you started speaking. Password fields are refused." } },
           { "@type": "Question", "name": "Will Sayvane send my message by accident?", "acceptedAnswer": { "@type": "Answer", "text": "No. Sayvane never presses Return, Enter or a Send button. It types your words and stops, so you can read them before you send. If you switch to a different window while it is working, automatic insertion pauses and you can copy or paste the result yourself." } },
           { "@type": "Question", "name": "What are the keyboard shortcuts?", "acceptedAnswer": { "@type": "Answer", "text": "On a Mac, hold Fn to talk and release to finish, or double tap Fn for hands free recording. On Windows, hold Control plus Alt plus Space to talk, or press Control plus Alt plus Shift plus Space for hands free. Every shortcut can be changed in Settings, and Escape cancels." } },
           { "@type": "Question", "name": "How do I know which version to download?", "acceptedAnswer": { "@type": "Answer", "text": "The Download button picks the right version for your computer automatically when your browser shares it. When it cannot, it asks you to choose. On a Mac, open the Apple menu, then About This Mac: \"Chip\" means Apple Silicon and \"Processor\" means Intel. On Windows, open Settings, System, About, and read \"System type\" (64-bit, 32-bit or ARM)." } },
           { "@type": "Question", "name": "Which computers are supported?", "acceptedAnswer": { "@type": "Answer", "text": "Macs with Apple Silicon or Intel processors running macOS 13 or later, 64-bit Windows PCs with Intel or AMD processors running Windows 10 22H2 or Windows 11, 32-bit Windows 10 22H2, and Windows 11 on ARM (Snapdragon and similar). Each platform gets its own native build." } },
-          { "@type": "Question", "name": "What does AI polish do?", "acceptedAnswer": { "@type": "Answer", "text": "AI polish removes filler words and accidental repetition, applies your spoken corrections, fixes grammar and punctuation, and formats lists and paragraphs. It never summarizes or adds facts. It is off by default, and Sayvane always keeps your original transcript so you can compare." } },
+          { "@type": "Question", "name": "What does AI polish do?", "acceptedAnswer": { "@type": "Answer", "text": "It removes filler words and accidental repetition, applies your spoken corrections, and fixes grammar and punctuation. You can pick another style, such as professional or bullet points, or write your own instructions. It is off by default, and Sayvane always keeps your original transcript so you can compare." } },
           { "@type": "Question", "name": "Do I need an account?", "acceptedAnswer": { "@type": "Answer", "text": "No. Sayvane has no account, no sign in and no hosted backend. Local dictation works without any AI provider credentials." } },
           { "@type": "Question", "name": "What happens if something goes wrong mid recording?", "acceptedAnswer": { "@type": "Answer", "text": "Your recording is saved to disk before transcription starts. If anything fails, the entry stays in History with its audio, and Recover transcribes it again." } }
         ]
@@ -140,7 +141,7 @@
       <div class="hero-inner">
         <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Private dictation for Mac and Windows</p>
         <h1 id="hero-title" class="hero-title" data-split>Say it the way you <em>mean it.</em></h1>
-        <p class="hero-sub reveal">Hold one key and talk. Sayvane listens on your own computer and types your words into whatever app you're in. No cloud. No account. No waiting.</p>
+        <p class="hero-sub reveal">Hold one key and talk. Sayvane listens on your own computer and types your words into whatever app you're in. No account. No waiting.</p>
 
         <div class="hero-try reveal" aria-live="polite">
           <button class="hold" type="button" data-hold aria-describedby="hold-hint">
@@ -310,7 +311,7 @@
               <img src="/assets/shots/history-dark.webp" width="1600" height="1047" loading="lazy" alt="Sayvane History screen listing today's dictations with timestamps, destination apps, insertion status, and a Recover button on an entry whose audio was saved.">
             </div>
             <div class="shot-panel" role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden>
-              <img src="/assets/shots/settings-dark.webp" width="1600" height="1047" loading="lazy" alt="Sayvane Settings screen with tabs for Dictation, Shortcuts, AI Polish, and Privacy, showing the installed speech model and language options.">
+              <img src="/assets/shots/settings-dark.webp" width="1600" height="1047" loading="lazy" alt="Sayvane Settings screen with tabs for Dictation, Cloud AI, Shortcuts, General, and Privacy, showing the installed speech model and language options.">
             </div>
           </div>
         </div>
@@ -322,16 +323,16 @@
       <div class="container privacy-grid">
         <div>
           <p class="kicker reveal">Privacy</p>
-          <h2 id="privacy-title" class="h2 reveal">The cloud<br><em>never hears you.</em></h2>
-          <p class="lead reveal">With AI polish off, which is the default, nothing leaves your computer. Not your audio, not your words, not your History.</p>
+          <h2 id="privacy-title" class="h2 reveal">Private<br><em>until you say so.</em></h2>
+          <p class="lead reveal">Out of the box, nothing leaves your computer. Not your audio, not your words, not your History. Cloud features stay off until you connect a service yourself.</p>
           <ul class="facts reveal">
             <li><b>Off</b><span>Audio, transcripts and History stay on your disk.</span></li>
-            <li><b>On</b><span>Only the current transcript's text goes to the provider you picked. Never audio, History, clipboard or app names.</span></li>
+            <li><b>On</b><span>AI polish sends the current transcript's text. Cloud speech to text sends the recording. Never your History, clipboard or app names.</span></li>
           </ul>
           <a class="link-quiet reveal" href="/privacy">Read the privacy details <span aria-hidden="true">→</span></a>
         </div>
 
-        <figure class="vault reveal" aria-label="Diagram: your voice stays inside your computer; the connection to the cloud is blocked.">
+        <figure class="vault reveal" aria-label="Diagram: by default your voice stays inside your computer and the connection to the cloud is blocked.">
           <svg viewBox="0 0 420 420" aria-hidden="true">
             <defs>
               <radialGradient id="vg" cx="50%" cy="55%" r="50%">
@@ -391,6 +392,35 @@
           </article>
         </div>
         <p class="dl-meta reveal">Not sure which you have? Mac: Apple menu, About This Mac, where "Chip" means Apple Silicon and "Processor" means Intel. Windows: Settings, System, About, then "System type". &nbsp;·&nbsp; <a href="/download/checksums">SHA256 checksums</a> &nbsp;·&nbsp; <a href="/releases">All releases</a></p>
+
+        <div class="first-open reveal" id="first-open">
+          <h3>If your computer blocks Sayvane</h3>
+          <p class="first-open-lead">Sayvane isn't signed with Apple or Microsoft yet, so they can't tell your computer who made it. Here's how to open it.</p>
+          <div class="first-open-grid">
+            <div data-platform-help="mac">
+              <h4>On a Mac</h4>
+              <p>The quickest way is to paste this into Terminal. It downloads Sayvane, checks the file and installs it.</p>
+              <div class="cmd"><code>curl -fsSL https://sayvane.vercel.app/install.sh | sh</code><button type="button" class="btn btn-sm btn-ghost" data-copy="curl -fsSL https://sayvane.vercel.app/install.sh | sh">Copy</button></div>
+              <p>If you used the download button instead:</p>
+              <ol>
+                <li>Open Sayvane once, then close the warning.</li>
+                <li>Go to System Settings, then Privacy &amp; Security.</li>
+                <li>Scroll down and press <b>Open Anyway</b> next to Sayvane.</li>
+              </ol>
+            </div>
+            <div data-platform-help="windows">
+              <h4>On Windows</h4>
+              <dl>
+                <dt>Edge says it "isn't commonly downloaded"</dt>
+                <dd>Press the three dots next to the file, then Keep, then Keep anyway.</dd>
+                <dt>"Windows protected your PC"</dt>
+                <dd>Press More info, then Run anyway.</dd>
+                <dt>"Smart App Control blocked an app"</dt>
+                <dd>This PC only runs signed apps and has no button to allow just one. Sayvane can't be installed on it until it is signed.</dd>
+              </dl>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -403,13 +433,13 @@
         </div>
         <div class="faq reveal">
           <details><summary>Does Sayvane work offline?</summary><p>Yes. Once you install a speech model, recognition runs entirely on your computer and works with the network disconnected. Models download only when you start the install, and you can also import a model file on machines that are always offline.</p></details>
-          <details><summary>Is my voice sent to the cloud?</summary><p>No. Audio is recorded and transcribed on your computer and saved in your local History. Nothing leaves the machine unless you turn on AI polishing, and even then only the text of the current transcript is sent to the provider you chose.</p></details>
+          <details><summary>Is my voice sent to the cloud?</summary><p>Not unless you choose it. By default, audio is recorded and transcribed on your computer and saved in your local History. If you turn on cloud speech to text, each recording is sent to the service you connected. If you turn on AI polish, the text of the current transcript is sent. Both are off until you turn them on.</p></details>
           <details><summary>Which apps can I dictate into?</summary><p>Any app with an editable text field: browsers, mail, chat apps, notes, editors and Electron apps. Sayvane inserts text into the field you were typing in when you started speaking. Password fields are refused.</p></details>
           <details><summary>Will Sayvane send my message by accident?</summary><p>No. Sayvane never presses Return, Enter or a Send button. It types your words and stops. If you switch to a different window while it is working, automatic insertion pauses and you can copy or paste the result yourself.</p></details>
           <details><summary>What are the keyboard shortcuts?</summary><p>On a Mac, hold <kbd>fn</kbd> to talk and release to finish, or double tap <kbd>fn</kbd> for hands free. On Windows, hold <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd>, or press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> for hands free. Every shortcut can be changed, and <kbd>Esc</kbd> cancels.</p></details>
           <details><summary>How do I know which version to download?</summary><p>The Download button picks the right version for your computer automatically when your browser shares it. When it cannot, it asks you to choose. On a Mac, open the Apple menu, then About This Mac: &quot;Chip&quot; means Apple Silicon and &quot;Processor&quot; means Intel. On Windows, open Settings, System, About, and read &quot;System type&quot; (64-bit, 32-bit or ARM).</p></details>
           <details><summary>Which computers are supported?</summary><p>Macs with Apple Silicon or Intel processors on macOS 13 or later, 64-bit Windows PCs with Intel or AMD processors on Windows 10 22H2 or Windows 11, 32-bit Windows 10 22H2, and Windows 11 on ARM (Snapdragon and similar). Each gets its own native build. On 32-bit Windows the largest speech model is not available because of the memory limit.</p></details>
-          <details><summary>What does AI polish actually do?</summary><p>It removes filler words and accidental repetition, applies your spoken corrections, fixes grammar and punctuation, and formats lists and paragraphs. It never summarizes or adds facts. It's off by default, and your original transcript is always kept so you can compare.</p></details>
+          <details><summary>What does AI polish actually do?</summary><p>It removes filler words and accidental repetition, applies your spoken corrections, and fixes grammar and punctuation. You can pick another style, such as professional or bullet points, or write your own instructions. It's off by default, and your original transcript is always kept so you can compare.</p></details>
           <details><summary>Do I need an account?</summary><p>No. There's no account, no sign in and no hosted backend. Local dictation works without any AI provider credentials.</p></details>
           <details><summary>What if something goes wrong mid recording?</summary><p>Your recording is saved to disk before transcription starts. If anything fails, the entry stays in History with its audio, and Recover transcribes it again.</p></details>
         </div>

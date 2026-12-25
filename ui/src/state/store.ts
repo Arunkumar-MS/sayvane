@@ -9,13 +9,14 @@ import type {
   HistoryEntry,
   ModelInfo,
   Page,
+  ProviderProfile,
   Settings,
   SettingsPatch,
   Stats,
 } from "../ipc/types";
 import { isSessionActive } from "../lib/status";
 
-export type SettingsTab = "dictation" | "shortcuts" | "polish" | "privacy";
+export type SettingsTab = "dictation" | "cloud" | "shortcuts" | "general" | "privacy";
 export type ToastTone = "success" | "error" | "info";
 
 export interface Toast {
@@ -33,9 +34,11 @@ export interface UiState {
   historyQuery: string;
   stats: Stats | null;
   models: ModelInfo[];
+  /** Saved AI providers; null until loaded. */
+  profiles: ProviderProfile[] | null;
   page: Page;
   settingsTab: SettingsTab;
-  /** Shown on the AI Polish tab after the header toggle was used without a provider. */
+  /** Shown on the Cloud AI tab after the header toggle was used without a service. */
   polishNotice: boolean;
   storageError: string | null;
   toasts: Toast[];
@@ -66,7 +69,7 @@ const initialPage = (): Page => {
 };
 const initialTab = (): SettingsTab => {
   const t = new URLSearchParams(location.search).get("tab");
-  return t === "shortcuts" || t === "polish" || t === "privacy" ? t : "dictation";
+  return t === "shortcuts" || t === "cloud" || t === "general" || t === "privacy" ? t : "dictation";
 };
 
 export const store = createStore<UiState>({
@@ -77,6 +80,7 @@ export const store = createStore<UiState>({
   historyQuery: "",
   stats: null,
   models: [],
+  profiles: null,
   page: initialPage(),
   settingsTab: initialTab(),
   polishNotice: false,
@@ -157,6 +161,14 @@ export async function loadModels() {
   }
 }
 
+export async function loadProfiles() {
+  try {
+    store.set({ profiles: await api.listProfiles() });
+  } catch (e) {
+    toast("Couldn't load your cloud services", "error", errorText(e));
+  }
+}
+
 let statsTimer: number | undefined;
 function refreshStatsSoon() {
   window.clearTimeout(statsTimer);
@@ -168,7 +180,7 @@ async function resync() {
   resyncing = true;
   try {
     await refreshSnapshot();
-    await Promise.all([loadHistory(), loadModels(), refreshStats()]);
+    await Promise.all([loadHistory(), loadModels(), loadProfiles(), refreshStats()]);
   } finally {
     resyncing = false;
   }
@@ -236,6 +248,8 @@ export function applyEvent(event: AppEvent) {
     }
     case "settingsChanged":
       patchSnapshot({ settings: event.settings });
+      // Provider changes are announced through settings. The floating bar never loads them.
+      if (st.profiles) void loadProfiles();
       break;
     case "shortcutsChanged":
       patchSnapshot({ shortcuts: event.shortcuts });
@@ -279,7 +293,7 @@ export function boot(opts: { history: boolean } = { history: true }): Promise<vo
       const pending = buffered;
       buffered = [];
       pending.sort((a, b) => a.seq - b.seq).forEach(onEnvelope);
-      if (opts.history) await Promise.all([loadHistory(), refreshStats(), loadModels()]);
+      if (opts.history) await Promise.all([loadHistory(), refreshStats(), loadModels(), loadProfiles()]);
     } catch (e) {
       store.set({ bootError: errorText(e) });
     }
@@ -310,13 +324,13 @@ export async function setPolishEnabled(enabled: boolean) {
   const snap = store.get().snapshot;
   if (!snap) return;
   if (enabled && !snap.settings.activeProfileId) {
-    store.set({ page: "settings", settingsTab: "polish", polishNotice: true });
+    store.set({ page: "settings", settingsTab: "cloud", polishNotice: true });
     return;
   }
   try {
     const settings = await api.setPolishEnabled(enabled);
     patchSnapshot({ settings });
-    toast(enabled ? "AI polish on" : "AI polish off", "success", enabled ? undefined : "Transcripts stay on this computer");
+    toast(enabled ? "AI polish on" : "AI polish off", "success");
   } catch (e) {
     toast("Couldn't change AI polish", "error", errorText(e));
   }

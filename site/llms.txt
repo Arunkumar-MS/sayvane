@@ -7,7 +7,8 @@
 - Shortcuts: hold Fn on macOS (double tap Fn for hands free); Ctrl+Alt+Space on Windows (Ctrl+Alt+Shift+Space for hands free). All configurable; Escape cancels.
 - Never presses Enter, Return or Send. If the user switches windows mid dictation, automatic insertion pauses.
 - Every recording is saved locally before transcription; History is searchable and failed takes can be recovered.
-- Optional AI polish (off by default) sends only the current transcript text to a provider the user chooses: OpenRouter, a compatible API, an organization gateway, or a local server. Audio, History, clipboard and app names are never sent.
+- Optional cloud features are off by default. One key from Groq, OpenRouter or OpenAI turns on cloud speech to text (sends the recording) and AI polish (sends the transcript text). Custom APIs, company gateways and local servers also work. History, clipboard and app names are never sent.
+- AI polish has ready-made styles and accepts the user's own instructions.
 - A floating recording bar sits above the Dock or taskbar and never takes focus.
 
 ## Pages

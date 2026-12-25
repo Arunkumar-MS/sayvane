@@ -1,22 +1,24 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { Building2, CircleCheck, CircleAlert, KeyRound, Plug, Plus, RefreshCw, Server, Sparkles, Trash2, X, Globe, ShieldCheck, Zap } from "lucide-react";
+import { Building2, CircleCheck, CircleAlert, KeyRound, Plug, Plus, RefreshCw, Server, Sparkles, Trash2, X, Globe, Zap } from "lucide-react";
 import { api } from "../../ipc/commands";
 import type { AuthMode, ConnectionResult, CredentialStatus, ModelSummary, ProviderKind, ProviderProfile } from "../../ipc/types";
-import { attempt, errorText, setPolishEnabled, store, toast, useStore } from "../../state/store";
-import { Button, Callout, Menu, Row, Section, Segmented, Switch } from "../../components/ui";
+import { attempt, errorText, loadProfiles, store, toast, useStore } from "../../state/store";
+import { Button, Callout, Menu, Row, Section, Segmented } from "../../components/ui";
 import { cx } from "../../lib/cx";
 
 const PRESETS: Record<ProviderKind, { label: string; baseUrl: string; authMode: AuthMode; hint: string }> = {
   openrouter: { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", authMode: "bearer", hint: "Many models with one API key" },
   groq: { label: "Groq", baseUrl: "https://api.groq.com/openai/v1", authMode: "bearer", hint: "Very fast hosted models, plus Whisper speech recognition" },
+  openai: { label: "OpenAI", baseUrl: "https://api.openai.com/v1", authMode: "bearer", hint: "GPT models and hosted speech recognition" },
   compatible: { label: "Custom compatible API", baseUrl: "", authMode: "bearer", hint: "Any chat-completions compatible endpoint" },
   organization: { label: "Organization gateway", baseUrl: "", authMode: "bearer", hint: "Your company's internal gateway" },
   local: { label: "Local server", baseUrl: "http://127.0.0.1:11434/v1", authMode: "none", hint: "A model server running on this computer" },
 };
 
-function KindIcon({ kind, size = 15 }: { kind: ProviderKind; size?: number }) {
+export function KindIcon({ kind, size = 15 }: { kind: ProviderKind; size?: number }) {
   if (kind === "openrouter") return <Globe size={size} aria-hidden />;
   if (kind === "groq") return <Zap size={size} aria-hidden />;
+  if (kind === "openai") return <Sparkles size={size} aria-hidden />;
   if (kind === "organization") return <Building2 size={size} aria-hidden />;
   if (kind === "local") return <Server size={size} aria-hidden />;
   return <Plug size={size} aria-hidden />;
@@ -56,66 +58,17 @@ export function validateProfile(p: ProviderProfile): string | null {
   return null;
 }
 
-export function PolishTab() {
+/** Full control over every saved provider. The guided setup in CloudTab covers most people. */
+export function ProviderManager() {
   const settings = useStore((s) => s.snapshot!.settings);
-  const notice = useStore((s) => s.polishNotice);
-  const [profiles, setProfiles] = useState<ProviderProfile[] | null>(null);
+  const profiles = useStore((s) => s.profiles);
   const [editing, setEditing] = useState<ProviderProfile | null>(null);
-
-  const reload = async () => {
-    const list = await attempt("Couldn't load providers", api.listProfiles);
-    if (list) setProfiles(list);
-    return list;
-  };
-  useEffect(() => {
-    void reload().then((list) => {
-      if (list && list.length === 0) setEditing(null);
-    });
-  }, []);
-
-  const active = profiles?.find((p) => p.id === settings.activeProfileId) ?? null;
+  const reload = loadProfiles;
 
   return (
-    <>
-      {notice && (
-        <Callout
-          tone="info"
-          className="settings-callout"
-          title="Set up a provider to use AI polish"
-          action={
-            <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => store.set({ polishNotice: false })}>
-              <X size={14} aria-hidden />
-            </button>
-          }
-        >
-          AI polish fixes punctuation, filler words and formatting using a model you choose. Add a provider below and make it active, then turn polish on.
-        </Callout>
-      )}
-
-      <Section title="AI polish" description="Optional. Off by default.">
-        <div className="group">
-          <Row
-            label="Polish transcripts with AI"
-            description={
-              active
-                ? `Uses ${active.label}${active.modelId ? ` · ${active.modelId}` : ""}.`
-                : "Choose an active provider below to turn this on."
-            }
-            control={<Switch hideLabel label="Polish transcripts with AI" checked={settings.polishEnabled} disabled={!active} onChange={(v) => void setPolishEnabled(v)} />}
-          />
-          <div className="privacy-note">
-            <ShieldCheck size={15} aria-hidden />
-            <div>
-              <strong>What's sent:</strong> only the text of each transcript, after it's saved locally, to your active provider. Audio never leaves this computer.{" "}
-              {settings.polishEnabled ? "If the provider doesn't answer in time, the original transcript is used." : "With polish off, nothing is sent anywhere."}
-            </div>
-          </div>
-        </div>
-      </Section>
-
       <Section
-        title="Providers"
-        description="Keys are stored in your system's secure credential store, never in plain files."
+        title="All providers"
+        description="The active one is used for AI polish. Keys are kept in your system's secure storage."
         aside={
           <Menu
             label="Add provider"
@@ -142,7 +95,7 @@ export function PolishTab() {
             <Sparkles size={18} aria-hidden />
             <div>
               <div className="row-label">No providers yet</div>
-              <div className="row-desc">Add Groq, OpenRouter, a compatible API, your organization's gateway, or a model server running locally.</div>
+              <div className="row-desc">Add a compatible API, your organization's gateway, or a model server running on this computer.</div>
             </div>
           </div>
         ) : (
@@ -190,7 +143,6 @@ export function PolishTab() {
           />
         )}
       </Section>
-    </>
   );
 }
 

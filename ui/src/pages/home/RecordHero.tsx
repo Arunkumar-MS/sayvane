@@ -7,12 +7,14 @@ import { useDictationShortcut } from "../../app/Sidebar";
 import { formatTimer } from "../../lib/format";
 import { PHASE_LABEL, isSessionActive } from "../../lib/status";
 import { useElapsed } from "../../state/useElapsed";
+import { cloudSpeechOn } from "../../state/cloud";
 import { cx } from "../../lib/cx";
 
 export function RecordHero() {
   const session = useStore((s) => s.snapshot!.session);
   const engine = useStore((s) => s.snapshot!.engine);
   const micDenied = useStore((s) => s.snapshot!.permissions.microphone === "denied");
+  const cloud = useStore((s) => cloudSpeechOn(s.snapshot!.settings, s.profiles));
   const elapsed = useElapsed(session);
 
   const phase = session.phase;
@@ -29,7 +31,7 @@ export function RecordHero() {
 
   const isNote = session.mode === "note" || !isSessionActive(session);
   let title = "Record a note";
-  let sub = "Speak freely — it's transcribed on this computer.";
+  let sub = cloud ? "Speak freely. It's saved to History as text." : "Speak freely. It's turned into text on this computer.";
   if (starting) {
     title = "Opening microphone…";
     sub = "Get ready to speak.";
@@ -43,7 +45,7 @@ export function RecordHero() {
     title = session.result.message;
     sub = "Find it any time in History.";
   } else if (noModel) {
-    sub = "Install a speech model above to start.";
+    sub = "Finish the speech to text step above to start.";
   } else if (micDenied) {
     sub = "Allow microphone access above to start.";
   }
