@@ -68,6 +68,9 @@ runs:
     - name: Try the new worker
       if: steps.worker.outputs.cache-hit != 'true'
       shell: bash
+      env:
+        # Rosetta hides AVX2 unless asked, and the worker rightly refuses to run without it.
+        ROSETTA_ADVERTISE_AVX: "1"
       run: |
         # The Intel Mac worker is built on Apple Silicon and runs here through Rosetta.
         if [ "${{ inputs.target }}" = "x86_64-apple-darwin" ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
