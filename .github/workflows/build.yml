@@ -43,6 +43,10 @@ jobs:
           test-model: "true"
       - run: pnpm test
       - run: pnpm build
+      # Real recognition with the experimental engine, also on Windows.
+      - run: |
+          node scripts/check-tinyasr.mjs "$RUNNER_TEMP/tinyasr"
+          echo "SAYVANE_TEST_TINYASR=$RUNNER_TEMP/tinyasr" >> "$GITHUB_ENV"
       - run: cargo test --locked
         working-directory: src-tauri
 
@@ -165,6 +169,9 @@ jobs:
           # shellcheck disable=SC2086
           cp "$OUT"/bundle/$made "dist/${{ matrix.asset }}"
 
+      - name: TinyASR runs in the finished app
+        run: node scripts/check-tinyasr.mjs "$RUNNER_TEMP/tinyasr" "$OUT/sayvane${{ runner.os == 'Windows' && '.exe' || '' }}"
+
       - name: Check the Mac signature
         if: runner.os == 'macOS'
         env:
@@ -212,6 +219,7 @@ jobs:
           app="$RUNNER_TEMP/disk/Sayvane.app/Contents/MacOS"
           for bin in "$app"/*; do lipo "$bin" -verify_arch x86_64; done
           python3 -I speech-worker/tests/smoke.py --worker "$app/sayvane-speech" --model "$(scripts/fetch-test-model.sh "$RUNNER_TEMP")"
+          node scripts/check-tinyasr.mjs "$RUNNER_TEMP/tinyasr" "$app/sayvane"
 
   release:
     name: Publish release

@@ -86,7 +86,7 @@ export function SetupChecklist() {
   const anyInstalled = models.some((m) => m.installed);
   const def = models.find((m) => m.isDefault) ?? models.find((m) => m.id === "base");
   const dl = def?.download;
-  const modelOk = cloud || anyInstalled || (engine.state !== "noModel" && models.length === 0);
+  const modelOk = cloud || anyInstalled || (engine.state !== "noModel" && (models.length === 0 || engine.modelId === "tinyasr"));
   items.push({
     key: "model",
     icon: <Download size={15} aria-hidden />,

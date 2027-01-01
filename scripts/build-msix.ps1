@@ -39,6 +39,7 @@ foreach ($exe in "sayvane.exe", "sayvane-speech.exe") {
     Copy-Item (Join-Path $AppDir $exe) $Stage
 }
 Copy-Item (Join-Path $Root "THIRD_PARTY_NOTICES.md") $Stage
+Copy-Item (Join-Path $Root "third_party/tinyasr/LICENSE") (Join-Path $Stage "TINYASR_LICENSE.txt")
 foreach ($logo in "StoreLogo", "Square44x44Logo", "Square150x150Logo") {
     Copy-Item (Join-Path $Root "src-tauri/icons/$logo.png") $Assets
 }

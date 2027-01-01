@@ -417,6 +417,20 @@ impl Db {
             .map_err(e)
     }
 
+    /// Newest entry that still has its recording.
+    pub fn latest_with_audio(&self) -> DbResult<Option<DictationRow>> {
+        self.conn
+            .lock()
+            .query_row(
+                "SELECT * FROM dictations WHERE audio_state = 'saved' AND audio_relative_path IS NOT NULL
+                 ORDER BY created_at_utc DESC LIMIT 1",
+                [],
+                row_to_dictation,
+            )
+            .optional()
+            .map_err(e)
+    }
+
     pub fn delete(&self, id: &str) -> DbResult<()> {
         self.conn.lock().execute("DELETE FROM dictations WHERE id = ?1", [id]).map(|_| ()).map_err(e)
     }

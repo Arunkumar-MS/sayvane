@@ -5,9 +5,30 @@ use crate::core::{BackgroundJob, Core};
 use crate::db::DictationRow;
 use crate::insertion::{self, Target};
 use crate::ipc_types::*;
+use crate::speech::tiny;
+use crate::speech::worker::{RecognitionResult, SpeechError, SpeechJob, LIVE_DEADLINE};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+/// The engine's own recognition time when it reports one (loading excluded), else wall time.
+fn timed(run: impl FnOnce() -> Result<RecognitionResult, SpeechError>) -> EngineRun {
+    let started = std::time::Instant::now();
+    match run() {
+        Ok(r) => EngineRun {
+            seconds: r.raw["recognitionSeconds"]
+                .as_f64()
+                .unwrap_or_else(|| started.elapsed().as_secs_f64()),
+            text: r.text,
+            language: r.language,
+            error: None,
+        },
+        Err(e) => EngineRun {
+            error: Some(e.message),
+            ..Default::default()
+        },
+    }
+}
 
 impl Core {
     fn claim_background(&self, label: &str) -> Result<Arc<AtomicBool>, String> {
@@ -90,11 +111,86 @@ impl Core {
         Ok(())
     }
 
+    /// Runs TinyASR and Whisper on the latest recording so the user can judge both on their
+    /// own voice. Saves nothing.
+    pub fn compare_engines(&self) -> Result<EngineComparison, String> {
+        let s = self.settings();
+        let plan = tiny::plan(
+            &Settings {
+                task: Task::Transcribe,
+                ..s.clone()
+            },
+            &self.packs,
+        )
+        .ok_or("Add the language you speak to TinyASR first.")?;
+        let row = self
+            .db()?
+            .latest_with_audio()?
+            .ok_or("Dictate something first, then compare.")?;
+        let audio = row
+            .audio_relative_path
+            .as_deref()
+            .and_then(|p| self.paths.resolve_recording(p))
+            .filter(|p| p.exists())
+            .ok_or("The latest recording is no longer on this computer. Dictate something, then compare.")?;
+        self.claim_background("A comparison")?;
+        let job_id = uuid::Uuid::new_v4().to_string();
+        if let Some(bg) = self.background.lock().as_mut() {
+            bg.speech_job_id = Some(job_id.clone());
+        }
+        let work = self.paths.work.join(format!("{job_id}.wav"));
+        let result =
+            crate::audio::resample::wav_to_recognizer_format(&audio, &work).map(|samples| {
+                let transcribe_only = Settings {
+                    task: Task::Transcribe,
+                    ..s.clone()
+                };
+                let job = SpeechJob {
+                    job_id,
+                    generation: self.generation.load(Ordering::SeqCst),
+                    model_path: self
+                        .models
+                        .path_if_installed(&s.model_id)
+                        .unwrap_or_default(),
+                    audio_path: work.clone(),
+                    options: crate::session::speech_options(&transcribe_only, false),
+                    deadline: LIVE_DEADLINE,
+                };
+                let tinyasr = timed(|| self.tiny.transcribe(&plan.job(&job)));
+                let whisper = if job.model_path.as_os_str().is_empty() {
+                    EngineRun {
+                        error: Some("No Whisper model is installed.".into()),
+                        ..Default::default()
+                    }
+                } else {
+                    // Loaded beforehand, as it is when dictating, so only recognition is timed.
+                    match self.speech.warm(&job.model_path) {
+                        Ok(_) => timed(|| self.speech.transcribe(&job)),
+                        Err(e) => EngineRun {
+                            error: Some(e.message),
+                            ..Default::default()
+                        },
+                    }
+                };
+                EngineComparison {
+                    recorded_at: row.created_at_utc.clone(),
+                    audio_seconds: samples as f64 / 16_000.0,
+                    whisper_model: s.model_id.clone(),
+                    tinyasr,
+                    whisper,
+                }
+            });
+        let _ = std::fs::remove_file(&work);
+        self.release_background();
+        self.refresh_engine_status();
+        result
+    }
+
     pub fn cancel_background(&self) {
         if let Some(j) = self.background.lock().as_ref() {
             j.cancel.store(true, Ordering::SeqCst);
             if let Some(job) = &j.speech_job_id {
-                self.speech.cancel(job);
+                self.cancel_speech(job);
             }
         }
     }

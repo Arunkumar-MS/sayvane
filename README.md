@@ -135,6 +135,19 @@ leave the hash out.
 Other recognition options, such as language, translation, vocabulary hints, beam search
 and threads, are under **Settings › Dictation › Advanced**.
 
+### TinyASR (experimental)
+
+[TinyASR](https://github.com/dkaraush/tinyasr) is a second, much smaller speech engine you can
+try next to Whisper. It is off by default and also runs entirely on your computer.
+
+1. Open **Settings › Dictation › TinyASR** and turn it on.
+2. Add the language you speak. A pack is 30 to 40 MB and often covers related languages, such
+   as Tamil, Telugu, Kannada and Malayalam together.
+3. Dictate something, then press **Compare** to run that recording through both engines.
+
+TinyASR is used for the languages you added. Everything else, translation included, stays
+with your speech model, which also takes over if TinyASR can't handle a recording.
+
 ## Cloud AI (optional)
 
 Off by default. One key turns on both features. Open **Settings › Cloud AI**, pick a service,
@@ -194,7 +207,7 @@ your clipboard or another app.
 | Desktop shell | [Tauri 2](https://tauri.app) |
 | Interface | React 19, TypeScript, Vite, plain CSS with design tokens, [Lucide](https://lucide.dev) icons |
 | Core | Rust: cpal (CoreAudio/WASAPI), rusqlite, reqwest, symphonia, keyring |
-| Speech engine | C++ worker on [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.5 (Metal on Apple Silicon, CPU elsewhere) |
+| Speech engine | C++ worker on [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.5 (Metal on Apple Silicon, CPU elsewhere); optionally [TinyASR](https://github.com/dkaraush/tinyasr) in Rust |
 | macOS integration | Accessibility API, CGEvent tap, NSPasteboard, NSPanel |
 | Windows integration | UI Automation, SendInput, Win32 clipboard |
 | Storage | SQLite (WAL) with versioned migrations, atomic file writes |
@@ -212,7 +225,8 @@ src-tauri/src/    Rust core
   speech/           speech-worker client and verified model manager
   providers.rs      optional cloud speech and AI polishing
 speech-worker/    C++ recognition worker and its JSON protocol
-models/           model manifest (URLs, sizes, SHA-256)
+models/           model and language pack lists (URLs, sizes, SHA-256)
+third_party/      TinyASR source, built into the app
 docs/             development, release and compatibility notes
 ```
 

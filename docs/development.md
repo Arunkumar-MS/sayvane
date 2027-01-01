@@ -35,6 +35,8 @@ is the fastest way to work on visuals. It cannot exercise native behavior.
 pnpm test                                    # UI unit tests
 cd src-tauri && cargo test                   # core tests
 SAYVANE_TEST_MODEL=/path/ggml-tiny.en.bin cargo test   # adds real recognition
+node scripts/check-tinyasr.mjs /tmp/tinyasr              # fetches the English TinyASR pack
+SAYVANE_TEST_TINYASR=/tmp/tinyasr cargo test             # adds real TinyASR recognition
 python3 -I speech-worker/tests/smoke.py --worker src-tauri/binaries/sayvane-speech-<triple> --model <model>
 ```
 
@@ -53,6 +55,8 @@ real hardware (see `docs/compatibility.md`).
 | `src-tauri/src/insertion.rs` | Shared delivery procedure (paste once, guarded restore) |
 | `src-tauri/src/platform/` | macOS (AX, NSPasteboard, CGEvent tap) and Windows (UIA, SendInput) adapters |
 | `src-tauri/src/speech/` | Worker client and verified model manager |
+| `src-tauri/src/speech/tiny*.rs` | Experimental TinyASR engine. The app starts itself with `--tinyasr-worker` and speaks the worker protocol |
+| `third_party/tinyasr/` | TinyASR source, unchanged; see `VENDORED.md` there before updating |
 | `src-tauri/src/providers.rs` | Optional cloud speech and AI polishing, including the one-step setup |
 | `speech-worker/` | Recognition worker; protocol in its README |
 

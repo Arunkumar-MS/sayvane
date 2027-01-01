@@ -77,9 +77,12 @@ struct Process {
 }
 
 impl Process {
-    fn spawn(exe: &Path, on_progress: ProgressFn) -> Result<Self, SpeechError> {
+    fn spawn(exe: &Path, args: &[&str], on_progress: ProgressFn) -> Result<Self, SpeechError> {
         let mut cmd = Command::new(exe);
-        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -181,6 +184,7 @@ fn response_error(v: &Value) -> SpeechError {
 
 pub struct SpeechService {
     exe: PathBuf,
+    args: Vec<&'static str>,
     proc: Mutex<Option<Process>>,
     /// Serializes warm/transcribe/unload; the worker rejects overlap with `busy`.
     job_lock: Mutex<()>,
@@ -192,9 +196,10 @@ pub struct SpeechService {
 }
 
 impl SpeechService {
-    pub fn new(exe: PathBuf, on_progress: ProgressFn) -> Arc<Self> {
+    pub fn new(exe: PathBuf, args: Vec<&'static str>, on_progress: ProgressFn) -> Arc<Self> {
         let s = Arc::new(Self {
             exe,
+            args,
             proc: Mutex::new(None),
             job_lock: Mutex::new(()),
             loaded_model: Mutex::new(None),
@@ -246,7 +251,7 @@ impl SpeechService {
                 old.kill();
             }
             *self.loaded_model.lock() = None;
-            let mut p = Process::spawn(&self.exe, self.on_progress.clone())?;
+            let mut p = Process::spawn(&self.exe, &self.args, self.on_progress.clone())?;
             let rx = p.send(json!({"command": "hello"}))?;
             let hello = rx
                 .recv_timeout(CONTROL_TIMEOUT)
@@ -456,7 +461,11 @@ mod tests {
 
     #[test]
     fn missing_worker_is_a_clear_error() {
-        let s = SpeechService::new(PathBuf::from("/nonexistent/sayvane-speech"), Arc::new(|_, _, _| {}));
+        let s = SpeechService::new(
+            PathBuf::from("/nonexistent/sayvane-speech"),
+            vec![],
+            Arc::new(|_, _, _| {}),
+        );
         let e = s.warm(Path::new("/tmp/x.bin")).unwrap_err();
         assert_eq!(e.code, "worker_missing");
     }
@@ -464,7 +473,7 @@ mod tests {
     #[test]
     fn missing_model_and_audio_errors_are_structured() {
         let Some(exe) = worker() else { return };
-        let s = SpeechService::new(exe, Arc::new(|_, _, _| {}));
+        let s = SpeechService::new(exe, vec![], Arc::new(|_, _, _| {}));
         let e = s.warm(Path::new("/nonexistent/model.bin")).unwrap_err();
         assert_eq!(e.code, "model_load_failed");
         s.shutdown();
@@ -475,7 +484,7 @@ mod tests {
     fn transcribes_fixture_with_real_model() {
         let (Some(exe), Ok(model)) = (worker(), std::env::var("SAYVANE_TEST_MODEL")) else { return };
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/hello.wav");
-        let s = SpeechService::new(exe, Arc::new(|_, _, _| {}));
+        let s = SpeechService::new(exe, vec![], Arc::new(|_, _, _| {}));
         s.warm(Path::new(&model)).unwrap();
         let job = SpeechJob {
             job_id: "j1".into(),

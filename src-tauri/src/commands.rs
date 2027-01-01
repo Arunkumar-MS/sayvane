@@ -127,14 +127,39 @@ pub fn list_models(core: State<CoreRef>) -> Vec<ModelInfo> {
     core.models.infos()
 }
 
+/// TinyASR language packs (experimental).
+#[tauri::command]
+pub fn list_language_packs(core: State<CoreRef>) -> Vec<ModelInfo> {
+    core.packs.infos()
+}
+
+/// Runs TinyASR and Whisper on the latest recording and saves nothing.
+#[tauri::command]
+pub async fn compare_engines(core: State<'_, CoreRef>) -> R<EngineComparison> {
+    let c = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || c.compare_engines())
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The manager that owns this id: speech models or TinyASR language packs.
+fn manager<'a>(core: &'a CoreRef, id: &str) -> R<&'a crate::speech::models::ModelManager> {
+    if crate::speech::tiny::is_pack(id) {
+        return Ok(&core.packs);
+    }
+    crate::speech::models::find(id)
+        .map(|_| &core.models)
+        .ok_or_else(|| "Unknown model.".into())
+}
+
 #[tauri::command]
 pub fn install_model(core: State<CoreRef>, id: String) -> R<()> {
-    crate::speech::models::find(&id).ok_or("Unknown model.")?;
-    core.models.clear_failed(&id);
+    manager(&core, &id)?.clear_failed(&id);
     let c = core.inner().clone();
     tauri::async_runtime::spawn(async move {
+        let Ok(models) = manager(&c, &id) else { return };
         let emit = |m: ModelInfo| c.emit(AppEvent::ModelDownloadProgress { model: m });
-        let result = c.models.download(&c.download_http, &id, &emit).await;
+        let result = models.download(&c.download_http, &id, &emit).await;
         if result.is_ok() {
             c.refresh_engine_status();
             if c.settings().model_id == id {
@@ -146,8 +171,9 @@ pub fn install_model(core: State<CoreRef>, id: String) -> R<()> {
 }
 
 #[tauri::command]
-pub fn cancel_model_install(core: State<CoreRef>, id: String) {
-    core.models.cancel(&id);
+pub fn cancel_model_install(core: State<CoreRef>, id: String) -> R<()> {
+    manager(&core, &id)?.cancel(&id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -155,14 +181,17 @@ pub fn remove_model(core: State<CoreRef>, id: String) -> R<()> {
     if !core.session.lock().is_idle() || core.background.lock().is_some() {
         return Err("Wait for the current job to finish.".into());
     }
-    let path = core.models.path_if_installed(&id);
-    if path.is_some() && core.speech.loaded_model() == path {
-        // Release the file (Windows locks open files) before deleting.
-        core.speech.shutdown();
+    let models = manager(&core, &id)?;
+    let path = models.path_if_installed(&id);
+    for engine in [&core.speech, &core.tiny] {
+        if path.is_some() && engine.loaded_model() == path {
+            // Release the file (Windows locks open files) before deleting.
+            engine.shutdown();
+        }
     }
-    core.models.remove(&id)?;
+    models.remove(&id)?;
     core.refresh_engine_status();
-    if let Some(m) = core.models.info(&id) {
+    if let Some(m) = models.info(&id) {
         core.emit(AppEvent::ModelDownloadProgress { model: m });
     }
     Ok(())
@@ -205,7 +234,11 @@ pub fn update_settings(app: AppHandle, core: State<CoreRef>, patch: SettingsPatc
         shell::set_polish(core.inner(), true)?;
     }
     let launch = patch.launch_at_login;
-    let model_changed = patch.model_id.is_some() || patch.transcription_engine == Some(TranscriptionEngine::Local);
+    // Anything that can hand dictation back to Whisper, which then should be loaded.
+    let model_changed = patch.model_id.is_some()
+        || patch.transcription_engine == Some(TranscriptionEngine::Local)
+        || patch.tinyasr_enabled.is_some()
+        || patch.language.is_some();
     let shortcuts_changed = patch.shortcuts.is_some() || patch.fn_gesture_enabled.is_some();
     if let Some(m) = &patch.model_id {
         crate::speech::models::find(m).ok_or("Unknown model.")?;

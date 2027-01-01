@@ -14,6 +14,8 @@ pub struct Paths {
     pub db: PathBuf,
     pub settings: PathBuf,
     pub models: PathBuf,
+    /// TinyASR language packs.
+    pub packs: PathBuf,
     pub logs: PathBuf,
 }
 
@@ -26,10 +28,11 @@ impl Paths {
             db: root.join("db"),
             settings: root.join("settings"),
             models: root.join("models"),
+            packs: root.join("models").join("tinyasr"),
             logs: root.join("logs"),
             root,
         };
-        for dir in [&p.root, &p.recordings, &p.capture, &p.work, &p.db, &p.settings, &p.models, &p.logs] {
+        for dir in [&p.root, &p.recordings, &p.capture, &p.work, &p.db, &p.settings, &p.models, &p.packs, &p.logs] {
             fs::create_dir_all(dir)?;
             restrict_to_user(dir);
         }

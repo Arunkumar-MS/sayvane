@@ -285,6 +285,8 @@ pub struct ModelInfo {
     pub description: String,
     pub size_bytes: u64,
     pub multilingual: bool,
+    /// Languages of a TinyASR pack; empty for Whisper models.
+    pub languages: Vec<String>,
     pub can_translate: bool,
     pub installed: bool,
     pub is_default: bool,
@@ -420,6 +422,9 @@ pub struct Settings {
     /// Hosted speech model, e.g. `whisper-large-v3-turbo`.
     #[serde(default = "default_cloud_model")]
     pub cloud_model: String,
+    /// Experimental: use TinyASR for languages with an installed pack.
+    #[serde(default)]
+    pub tinyasr_enabled: bool,
     /// A style id from `polish-styles.json`, or `custom` for `polish_instructions`.
     #[serde(default = "default_polish_style")]
     pub polish_style: String,
@@ -474,6 +479,7 @@ pub struct SettingsPatch {
     #[serde(default, deserialize_with = "double_option")]
     pub cloud_profile_id: Option<Option<String>>,
     pub cloud_model: Option<String>,
+    pub tinyasr_enabled: Option<bool>,
     pub polish_style: Option<String>,
     pub polish_instructions: Option<String>,
 }
@@ -608,6 +614,27 @@ pub struct CloudModels {
 pub struct CloudTest {
     pub speech: Option<ConnectionResult>,
     pub polish: Option<ConnectionResult>,
+}
+
+/// One engine's answer when both are tried on the same recording.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineRun {
+    pub text: String,
+    pub language: Option<String>,
+    pub seconds: f64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineComparison {
+    pub recorded_at: String,
+    pub audio_seconds: f64,
+    /// Id of the Whisper model that was used.
+    pub whisper_model: String,
+    pub tinyasr: EngineRun,
+    pub whisper: EngineRun,
 }
 
 // ---------- Snapshot & events ----------

@@ -9,6 +9,7 @@ use crate::ipc_types::*;
 use crate::paths::Paths;
 use crate::providers::ProfileStore;
 use crate::speech::models::ModelManager;
+use crate::speech::tiny;
 use crate::speech::worker::SpeechService;
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -67,6 +68,9 @@ pub struct Core {
     pub vault: OsVault,
     pub models: ModelManager,
     pub speech: Arc<SpeechService>,
+    /// Experimental second engine: its language packs and its own process.
+    pub packs: ModelManager,
+    pub tiny: Arc<SpeechService>,
     pub desktop: Box<dyn Desktop>,
     pub http: reqwest::Client,
     /// Follows HTTPS redirects; used only for credential-free model downloads.
@@ -97,16 +101,23 @@ impl Core {
             }
         };
         let profiles = ProfileStore::load(&paths.profiles_file());
-        let models = ModelManager::new(paths.models.clone());
+        let models = ModelManager::new(
+            paths.models.clone(),
+            &crate::speech::models::manifest().models,
+            &[],
+        );
+        let packs = tiny::manager(paths.packs.clone());
         let desktop = crate::platform::desktop();
         let permissions = desktop.permissions();
-        let app_for_progress = app.clone();
-        let speech = SpeechService::new(
-            SpeechService::default_exe(),
-            Arc::new(move |job, _gen, pct| {
-                log::debug!("speech progress {job} {pct:.0}%");
-                let _ = &app_for_progress;
-            }),
+        let progress = Arc::new(|job: &str, _gen: u64, pct: f64| {
+            log::debug!("speech progress {job} {pct:.0}%")
+        });
+        let speech = SpeechService::new(SpeechService::default_exe(), vec![], progress.clone());
+        // TinyASR is part of this program, started a second time.
+        let tiny = SpeechService::new(
+            std::env::current_exe().unwrap_or_default(),
+            vec![crate::speech::tiny_worker::ARG],
+            progress,
         );
         let core = Arc::new(Self {
             app,
@@ -119,6 +130,8 @@ impl Core {
             vault: OsVault::new(),
             models,
             speech,
+            packs,
+            tiny,
             desktop,
             http: crate::providers::http_client(),
             download_http: crate::providers::download_client(),
@@ -233,6 +246,20 @@ impl Core {
             && s.cloud_profile_id.as_deref().is_some_and(|id| self.profiles.lock().get(id).is_some())
     }
 
+    /// Something can turn speech into text with these settings.
+    pub fn can_hear(&self, s: &Settings) -> bool {
+        self.cloud_speech_ready(s)
+            || self.models.is_installed(&s.model_id)
+            || tiny::plan(s, &self.packs).is_some()
+    }
+
+    /// TinyASR handles every dictation: the spoken language is set and its pack is installed,
+    /// or there is no Whisper model to fall back on.
+    fn tiny_leads(&self, s: &Settings) -> bool {
+        tiny::plan(s, &self.packs)
+            .is_some_and(|p| p.language.is_some() || !self.models.is_installed(&s.model_id))
+    }
+
     pub fn refresh_engine_status(&self) {
         let s = self.settings();
         let cloud = self.cloud_speech_ready(&s);
@@ -244,6 +271,19 @@ impl Core {
                 state: if busy { EngineState::Busy } else { EngineState::Ready },
                 model_id: Some(s.cloud_model.clone()),
                 backend: self.speech.backend(),
+                message: None,
+            }
+        } else if self.tiny_leads(&s) {
+            // It loads in a fraction of a second, so there is nothing to warm up.
+            let busy = self.engine.lock().state == EngineState::Busy;
+            EngineStatus {
+                state: if busy {
+                    EngineState::Busy
+                } else {
+                    EngineState::Ready
+                },
+                model_id: Some(tiny::ENGINE_ID.into()),
+                backend: Some("cpu".into()),
                 message: None,
             }
         } else if !installed {
@@ -280,7 +320,9 @@ impl Core {
             let mut e = self.engine.lock();
             e.state = state;
             e.message = message;
-            e.backend = self.speech.backend();
+            if e.model_id.as_deref() != Some(tiny::ENGINE_ID) {
+                e.backend = self.speech.backend();
+            }
             e.clone()
         };
         self.emit(AppEvent::EngineChanged { engine: next });
@@ -291,8 +333,8 @@ impl Core {
         let me = self.clone();
         std::thread::spawn(move || {
             let s = me.settings();
-            // With cloud speech the local model is only a backup; load it if it is needed.
-            if me.cloud_speech_ready(&s) {
+            // With cloud speech or TinyASR, Whisper is only a backup; load it if it is needed.
+            if me.cloud_speech_ready(&s) || me.tiny_leads(&s) {
                 return;
             }
             let Some(path) = me.models.path_if_installed(&s.model_id) else { return };
@@ -305,6 +347,17 @@ impl Core {
                 Err(e) => me.set_engine(EngineState::Error, Some(e.message)),
             }
         });
+    }
+
+    /// Cancels a recognition job, whichever engine has it.
+    pub fn cancel_speech(&self, job_id: &str) {
+        self.speech.cancel(job_id);
+        self.tiny.cancel(job_id);
+    }
+
+    pub fn shutdown_speech(&self) {
+        self.speech.shutdown();
+        self.tiny.shutdown();
     }
 
     // ---------- permissions ----------

@@ -41,7 +41,8 @@
     ],
     "resources": {
       "../models/manifest.json": "models/manifest.json",
-      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../third_party/tinyasr/LICENSE": "TINYASR_LICENSE.txt"
     },
     "macOS": {
       "minimumSystemVersion": "13.0",
