@@ -46,6 +46,9 @@ keyring = "4.2.0"
 futures-util = "0.3"
 base64 = "0.23.1"
 fs4 = "1.1.0"
+flate2 = "1.1.11"
+# Experimental second speech engine; see third_party/tinyasr/VENDORED.md.
+tinyasr = { path = "../third_party/tinyasr" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
@@ -88,3 +91,10 @@ lto = "off"
 codegen-units = 16
 strip = "symbols"
 panic = "unwind"
+
+# Number crunching that is unusably slow without optimization, also in development and tests.
+[profile.dev.package.tinyasr]
+opt-level = 3
+
+[profile.release.package.tinyasr]
+codegen-units = 1

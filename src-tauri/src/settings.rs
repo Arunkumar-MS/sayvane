@@ -52,6 +52,7 @@ impl Default for Settings {
             transcription_engine: TranscriptionEngine::Local,
             cloud_profile_id: None,
             cloud_model: DEFAULT_CLOUD_MODEL.into(),
+            tinyasr_enabled: false,
             polish_style: DEFAULT_POLISH_STYLE.into(),
             polish_instructions: String::new(),
         }
@@ -219,6 +220,9 @@ pub fn apply_patch(current: &Settings, patch: SettingsPatch) -> Result<Settings,
         }
         s.cloud_model = v.to_string();
     }
+    if let Some(v) = patch.tinyasr_enabled {
+        s.tinyasr_enabled = v;
+    }
     if let Some(v) = patch.polish_style {
         if v != CUSTOM_POLISH_STYLE && !crate::providers::is_polish_style(&v) {
             return Err("Choose one of the polish styles.".into());
@@ -294,6 +298,7 @@ mod tests {
         o.remove("polishInstructions");
         o.remove("polishStyle");
         o.remove("theme");
+        o.remove("tinyasrEnabled");
         std::fs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
         let l = load(&f);
         assert!(l.warning.is_none());

@@ -6,14 +6,16 @@ import { attempt, navigate, saveSettings, toast, useStore } from "../../state/st
 import { cloudSpeechOn, connections, turnOnCloudSpeech } from "../../state/cloud";
 import { Button, Callout, Menu, Progress, Row, Section, Segmented, Switch } from "../../components/ui";
 import { formatBytes } from "../../lib/format";
-import { LANGUAGES } from "../../lib/languages";
 import { cx } from "../../lib/cx";
+import { spokenLanguages } from "../../state/tinyasr";
+import { TinyAsrSection } from "./TinyAsrSection";
 
 export function DictationTab() {
   return (
     <>
       <EngineSection />
       <ModelsSection />
+      <TinyAsrSection />
       <LanguageSection />
       <InputSection />
       <AdvancedSection />
@@ -211,6 +213,7 @@ function ModelCard({ model: m, active }: { model: ModelInfo; active: boolean }) 
 function LanguageSection() {
   const settings = useStore((s) => s.snapshot!.settings);
   const models = useStore((s) => s.models);
+  const packs = useStore((s) => s.packs);
   const model = models.find((m) => m.id === settings.modelId);
   const cloud = useStore((s) => cloudSpeechOn(s.snapshot!.settings, s.profiles));
   const canTranslate = cloud || (model ? model.canTranslate : true);
@@ -220,7 +223,8 @@ function LanguageSection() {
   useEffect(() => setHints(settings.vocabularyHints), [settings.vocabularyHints]);
 
   const translateConflict = settings.task === "translate" && !canTranslate;
-  const englishOnly = !cloud && model && !model.multilingual;
+  // An English-only model is no limit for languages TinyASR takes over.
+  const englishOnly = !cloud && !settings.tinyasrEnabled && model && !model.multilingual;
 
   return (
     <Section title="Language & output">
@@ -238,7 +242,7 @@ function LanguageSection() {
               onChange={(e) => void saveSettings({ language: e.target.value || null })}
             >
               <option value="">Auto-detect</option>
-              {LANGUAGES.map((l) => (
+              {spokenLanguages(packs, settings).map((l) => (
                 <option key={l.code} value={l.code}>
                   {l.name}
                 </option>

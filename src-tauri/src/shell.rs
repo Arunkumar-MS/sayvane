@@ -168,7 +168,7 @@ fn build_tray(app: &AppHandle, initial: &CoreRef) -> tauri::Result<TrayHandles> 
                 "history" => show_main(app, Page::History),
                 "settings" => show_main(app, Page::Settings),
                 "quit" => {
-                    core.speech.shutdown();
+                    core.shutdown_speech();
                     app.exit(0);
                 }
                 _ => {}
@@ -767,8 +767,8 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     // First launch, or anything needing attention: open Home.
     let s = core.settings();
-    let can_hear = core.cloud_speech_ready(&s) || core.models.is_installed(&s.model_id);
-    let needs_setup = !can_hear || core.permissions.lock().microphone != PermissionState::Granted;
+    let needs_setup =
+        !core.can_hear(&s) || core.permissions.lock().microphone != PermissionState::Granted;
     if needs_setup || core.storage_error.lock().is_some() {
         show_main(app, Page::Home);
     } else {

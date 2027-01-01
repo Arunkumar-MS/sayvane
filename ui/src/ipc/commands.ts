@@ -9,6 +9,7 @@ import type {
   CloudTest,
   ConnectionResult,
   CredentialStatus,
+  EngineComparison,
   ExportFormat,
   HistoryEntry,
   ModelInfo,
@@ -50,6 +51,10 @@ export const api = {
 
   // Models & audio
   listModels: () => invoke<ModelInfo[]>("list_models"),
+  /** Experimental TinyASR language packs; installed and removed like models. */
+  listLanguagePacks: () => invoke<ModelInfo[]>("list_language_packs"),
+  /** Runs both engines on the latest recording and saves nothing. */
+  compareEngines: () => invoke<EngineComparison>("compare_engines"),
   installModel: (id: string) => invoke<void>("install_model", { id }),
   cancelModelInstall: (id: string) => invoke<void>("cancel_model_install", { id }),
   removeModel: (id: string) => invoke<void>("remove_model", { id }),

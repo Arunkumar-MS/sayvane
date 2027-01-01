@@ -143,12 +143,30 @@ export interface ModelInfo {
   description: string;
   sizeBytes: number;
   multilingual: boolean;
+  /** Languages of a TinyASR pack; empty for speech models. */
+  languages: string[];
   canTranslate: boolean;
   installed: boolean;
   isDefault: boolean;
   recommendedMinMemoryGb: number;
   /** Present while downloading. */
   download: { receivedBytes: number; totalBytes: number; state: "downloading" | "verifying" | "failed"; error: string | null } | null;
+}
+
+/** One engine's answer when both are tried on the same recording. */
+export interface EngineRun {
+  text: string;
+  language: string | null;
+  seconds: number;
+  error: string | null;
+}
+
+export interface EngineComparison {
+  recordedAt: string;
+  audioSeconds: number;
+  whisperModel: string;
+  tinyasr: EngineRun;
+  whisper: EngineRun;
 }
 
 export interface EngineStatus {
@@ -206,6 +224,8 @@ export interface Settings {
   transcriptionEngine: "local" | "cloud";
   cloudProfileId: string | null;
   cloudModel: string;
+  /** Experimental: use TinyASR for languages with an installed pack. */
+  tinyasrEnabled: boolean;
   /** A style id from lib/polish-styles.json, or "custom" for polishInstructions. */
   polishStyle: string;
   polishInstructions: string;

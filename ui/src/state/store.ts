@@ -34,6 +34,8 @@ export interface UiState {
   historyQuery: string;
   stats: Stats | null;
   models: ModelInfo[];
+  /** TinyASR language packs (experimental). */
+  packs: ModelInfo[];
   /** Saved AI providers; null until loaded. */
   profiles: ProviderProfile[] | null;
   page: Page;
@@ -80,6 +82,7 @@ export const store = createStore<UiState>({
   historyQuery: "",
   stats: null,
   models: [],
+  packs: [],
   profiles: null,
   page: initialPage(),
   settingsTab: initialTab(),
@@ -155,7 +158,8 @@ export async function refreshStats() {
 
 export async function loadModels() {
   try {
-    store.set({ models: await api.listModels() });
+    const [models, packs] = await Promise.all([api.listModels(), api.listLanguagePacks()]);
+    store.set({ models, packs });
   } catch (e) {
     toast("Couldn't load speech models", "error", errorText(e));
   }
@@ -241,9 +245,11 @@ export function applyEvent(event: AppEvent) {
       patchSnapshot({ engine: event.engine });
       break;
     case "modelDownloadProgress": {
-      const has = st.models.some((m) => m.id === event.model.id);
-      store.set({ models: has ? st.models.map((m) => (m.id === event.model.id ? event.model : m)) : [...st.models, event.model] });
-      if (event.model.download?.state === "failed") toast(`${event.model.label} download failed`, "error", event.model.download.error ?? undefined);
+      const isPack = event.model.languages.length > 0;
+      const list = isPack ? st.packs : st.models;
+      const next = list.some((m) => m.id === event.model.id) ? list.map((m) => (m.id === event.model.id ? event.model : m)) : [...list, event.model];
+      store.set(isPack ? { packs: next } : { models: next });
+      if (event.model.download?.state === "failed") toast(`${isPack ? "Language" : event.model.label} download failed`, "error", event.model.download.error ?? undefined);
       break;
     }
     case "settingsChanged":

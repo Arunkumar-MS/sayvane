@@ -62,6 +62,8 @@ pub fn run() {
             commands::export_entry,
             commands::delete_all_data,
             commands::list_models,
+            commands::list_language_packs,
+            commands::compare_engines,
             commands::install_model,
             commands::cancel_model_install,
             commands::remove_model,
@@ -103,7 +105,7 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 if let Some(core) = app.try_state::<core::CoreRef>() {
                     core.cancel_session();
-                    core.speech.shutdown();
+                    core.shutdown_speech();
                 }
             }
             #[cfg(target_os = "macos")]

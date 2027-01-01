@@ -19,18 +19,39 @@ const SPARE_BYTES: u64 = 256 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct ManifestModel {
     pub id: String,
+    #[serde(default)]
     pub label: String,
+    #[serde(default)]
     pub description: String,
     pub file_name: String,
     pub url: String,
     pub size_bytes: u64,
     pub sha256: String,
+    #[serde(default)]
     pub multilingual: bool,
+    #[serde(default)]
     pub can_translate: bool,
+    /// Set when the download is gzip-compressed: the size once unpacked.
+    #[serde(default)]
+    pub unpacked_bytes: Option<u64>,
+    /// Languages of a TinyASR pack. (Whisper's manifest describes its models in words.)
+    #[serde(default, deserialize_with = "list_or_nothing")]
+    pub languages: Vec<String>,
     #[serde(default)]
     pub recommended_min_memory_gb: f64,
     #[serde(default)]
     pub is_default: bool,
+}
+
+impl ManifestModel {
+    fn installed_bytes(&self) -> u64 {
+        self.unpacked_bytes.unwrap_or(self.size_bytes)
+    }
+}
+
+fn list_or_nothing<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).unwrap_or_default())
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -57,11 +78,19 @@ struct Download {
 
 pub struct ModelManager {
     dir: PathBuf,
+    catalog: &'static [ManifestModel],
+    /// Small files every model in this catalog needs; the first install brings them along.
+    support: &'static [ManifestModel],
+    support_lock: tokio::sync::Mutex<()>,
     downloads: Mutex<HashMap<String, Download>>,
 }
 
 impl ModelManager {
-    pub fn new(dir: PathBuf) -> Self {
+    pub fn new(
+        dir: PathBuf,
+        catalog: &'static [ManifestModel],
+        support: &'static [ManifestModel],
+    ) -> Self {
         // Remove partial files from interrupted runs; they are never resumed blindly.
         if let Ok(rd) = std::fs::read_dir(&dir) {
             for e in rd.flatten() {
@@ -70,7 +99,17 @@ impl ModelManager {
                 }
             }
         }
-        Self { dir, downloads: Mutex::new(HashMap::new()) }
+        Self {
+            dir,
+            catalog,
+            support,
+            support_lock: Default::default(),
+            downloads: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn find(&self, id: &str) -> Option<&'static ManifestModel> {
+        self.catalog.iter().chain(self.support).find(|m| m.id == id)
     }
 
     fn final_path(&self, m: &ManifestModel) -> PathBuf {
@@ -84,28 +123,36 @@ impl ModelManager {
     /// Installed means the file exists with the manifest size and a verification marker
     /// recording the manifest digest, so large models are not re-hashed on every launch.
     pub fn is_installed(&self, id: &str) -> bool {
-        let Some(m) = find(id) else { return false };
-        let size_ok = std::fs::metadata(self.final_path(m)).map(|md| md.len() == m.size_bytes).unwrap_or(false);
-        let marker_ok = std::fs::read_to_string(self.marker_path(m)).map(|s| s.trim() == m.sha256).unwrap_or(false);
+        let Some(m) = self.find(id) else { return false };
+        let size_ok = std::fs::metadata(self.final_path(m))
+            .map(|md| md.len() == m.installed_bytes())
+            .unwrap_or(false);
+        let marker_ok = std::fs::read_to_string(self.marker_path(m))
+            .map(|s| s.trim() == m.sha256)
+            .unwrap_or(false);
         size_ok && marker_ok
     }
 
     pub fn path_if_installed(&self, id: &str) -> Option<PathBuf> {
-        self.is_installed(id).then(|| self.final_path(find(id).expect("checked")))
+        self.is_installed(id)
+            .then(|| self.final_path(self.find(id).expect("checked")))
     }
 
     pub fn any_installed(&self) -> bool {
-        manifest().models.iter().any(|m| self.is_installed(&m.id))
+        self.catalog.iter().any(|m| self.is_installed(&m.id))
     }
 
     pub fn infos(&self) -> Vec<ModelInfo> {
         let dl = self.downloads.lock();
-        manifest().models.iter().map(|m| self.info_locked(m, &dl)).collect()
+        self.catalog
+            .iter()
+            .map(|m| self.info_locked(m, &dl))
+            .collect()
     }
 
     pub fn info(&self, id: &str) -> Option<ModelInfo> {
         let dl = self.downloads.lock();
-        find(id).map(|m| self.info_locked(m, &dl))
+        self.find(id).map(|m| self.info_locked(m, &dl))
     }
 
     fn info_locked(&self, m: &ManifestModel, dl: &HashMap<String, Download>) -> ModelInfo {
@@ -115,6 +162,7 @@ impl ModelManager {
             description: m.description.clone(),
             size_bytes: m.size_bytes,
             multilingual: m.multilingual,
+            languages: m.languages.clone(),
             can_translate: m.can_translate,
             installed: self.is_installed(&m.id),
             is_default: m.is_default,
@@ -154,7 +202,7 @@ impl ModelManager {
         id: &str,
         on_progress: &(dyn Fn(ModelInfo) + Send + Sync),
     ) -> Result<(), String> {
-        let m = find(id).ok_or("Unknown model.")?;
+        let m = self.find(id).ok_or("Unknown model.")?;
         if self.is_installed(id) {
             return Ok(());
         }
@@ -177,7 +225,14 @@ impl ModelManager {
                 },
             );
         }
-        let result = self.download_inner(client, m, &cancel, on_progress).await;
+        // Shows up right away, also while shared files come first.
+        if let Some(info) = self.info(id) {
+            on_progress(info);
+        }
+        let result = match self.fetch_support(client, &cancel).await {
+            Ok(()) => self.download_inner(client, m, &cancel, on_progress).await,
+            Err(e) => Err(e),
+        };
         match &result {
             Ok(()) => {
                 self.downloads.lock().remove(id);
@@ -198,6 +253,21 @@ impl ModelManager {
         result
     }
 
+    /// One install at a time fetches the shared files; others wait and find them present.
+    async fn fetch_support(
+        &self,
+        client: &reqwest::Client,
+        cancel: &AtomicBool,
+    ) -> Result<(), String> {
+        let _one = self.support_lock.lock().await;
+        for m in self.support {
+            if !self.is_installed(&m.id) {
+                self.download_inner(client, m, cancel, &|_| {}).await?;
+            }
+        }
+        Ok(())
+    }
+
     async fn download_inner(
         &self,
         client: &reqwest::Client,
@@ -206,7 +276,7 @@ impl ModelManager {
         on_progress: &(dyn Fn(ModelInfo) + Send + Sync),
     ) -> Result<(), String> {
         use futures_util::StreamExt;
-        self.check_space(m.size_bytes)?;
+        self.check_space(m.size_bytes + m.unpacked_bytes.unwrap_or(0))?;
         let partial = self.dir.join(format!("{}.partial", m.file_name));
         let resp = client
             .get(&m.url)
@@ -279,15 +349,29 @@ impl ModelManager {
 
     fn activate(&self, m: &ManifestModel, verified_file: &Path) -> Result<(), String> {
         let dest = self.final_path(m);
-        std::fs::rename(verified_file, &dest).map_err(|e| format!("Could not install the model: {e}"))?;
+        if let Some(size) = m.unpacked_bytes {
+            let unpacked = self.dir.join(format!("{}.unpacked.partial", m.file_name));
+            let result = unpack(verified_file, &unpacked, size)
+                .and_then(|_| std::fs::rename(&unpacked, &dest));
+            let _ = std::fs::remove_file(verified_file);
+            if let Err(e) = result {
+                let _ = std::fs::remove_file(&unpacked);
+                return Err(format!("Could not install the model: {e}"));
+            }
+        } else {
+            std::fs::rename(verified_file, &dest)
+                .map_err(|e| format!("Could not install the model: {e}"))?;
+        }
         crate::paths::atomic_write(&self.marker_path(m), m.sha256.as_bytes())
             .map_err(|e| format!("Could not install the model: {e}"))
     }
 
     /// Imports an existing model file for offline installation after verifying it.
     pub fn import_file(&self, id: &str, src: &Path) -> Result<(), String> {
-        let m = find(id).ok_or("Unknown model.")?;
-        let len = std::fs::metadata(src).map_err(|e| format!("The file could not be read: {e}"))?.len();
+        let m = self.find(id).ok_or("Unknown model.")?;
+        let len = std::fs::metadata(src)
+            .map_err(|e| format!("The file could not be read: {e}"))?
+            .len();
         if len != m.size_bytes {
             return Err(format!("This file is not the {} model (size does not match).", m.label));
         }
@@ -315,7 +399,7 @@ impl ModelManager {
     }
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
-        let m = find(id).ok_or("Unknown model.")?;
+        let m = self.find(id).ok_or("Unknown model.")?;
         let _ = std::fs::remove_file(self.marker_path(m));
         match std::fs::remove_file(self.final_path(m)) {
             Ok(()) => Ok(()),
@@ -325,6 +409,22 @@ impl ModelManager {
     }
 }
 
+/// Unpacks a gzip file and insists on the expected size, which also caps what a bad file
+/// could write.
+fn unpack(src: &Path, dest: &Path, size: u64) -> std::io::Result<()> {
+    let mut input =
+        flate2::read::GzDecoder::new(std::io::BufReader::new(std::fs::File::open(src)?))
+            .take(size + 1);
+    let mut out = std::fs::File::create(dest)?;
+    if std::io::copy(&mut input, &mut out)? != size {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "unexpected size after unpacking",
+        ));
+    }
+    out.sync_all()
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -332,6 +432,66 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl ModelManager {
+        /// Makes a model look installed without its real contents.
+        pub fn fake_install(&self, id: &str) {
+            let m = self.find(id).unwrap();
+            std::fs::File::create(self.final_path(m))
+                .unwrap()
+                .set_len(m.installed_bytes())
+                .unwrap();
+            std::fs::write(self.marker_path(m), &m.sha256).unwrap();
+        }
+    }
+
+    fn whisper_models(dir: &Path) -> ModelManager {
+        ModelManager::new(dir.to_path_buf(), &manifest().models, &[])
+    }
+
+    #[test]
+    fn packed_models_are_unpacked_and_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gz, out) = (dir.path().join("a.gz"), dir.path().join("a"));
+        let mut e = flate2::write::GzEncoder::new(
+            std::fs::File::create(&gz).unwrap(),
+            flate2::Compression::fast(),
+        );
+        e.write_all(&[7u8; 5000]).unwrap();
+        e.finish().unwrap();
+        unpack(&gz, &out, 5000).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), vec![7u8; 5000]);
+        assert!(unpack(&gz, &out, 4999).is_err(), "larger than promised");
+        assert!(unpack(&gz, &out, 5001).is_err(), "smaller than promised");
+    }
+
+    /// Downloads a real TinyASR pack with its shared files.
+    /// Run with `cargo test -- --ignored tinyasr_pack_installs`.
+    #[test]
+    #[ignore]
+    fn tinyasr_pack_installs() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = crate::speech::tiny::catalog();
+        let mm = ModelManager::new(dir.path().to_path_buf(), &c.packs, &c.support);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(mm.download(
+            &crate::providers::download_client(),
+            "tinyasr-hi-mr-ur",
+            &|_| {},
+        ))
+        .unwrap();
+        for id in ["tinyasr-hi-mr-ur", "tinyasr-vad", "tinyasr-lid"] {
+            assert!(mm.is_installed(id), "{id}");
+        }
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            6,
+            "files and markers only"
+        );
+    }
 
     #[test]
     fn manifest_has_real_digests_and_one_default() {
@@ -350,7 +510,7 @@ mod tests {
     #[test]
     fn import_rejects_wrong_file_and_keeps_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let mm = ModelManager::new(dir.path().to_path_buf());
+        let mm = whisper_models(dir.path());
         let bogus = dir.path().join("bogus.bin");
         std::fs::write(&bogus, b"nope").unwrap();
         assert!(mm.import_file("base", &bogus).is_err());
@@ -383,7 +543,7 @@ mod tests {
     #[test]
     fn a_file_without_marker_is_not_installed() {
         let dir = tempfile::tempdir().unwrap();
-        let mm = ModelManager::new(dir.path().to_path_buf());
+        let mm = whisper_models(dir.path());
         let m = find("tiny").unwrap();
         let f = std::fs::File::create(dir.path().join(&m.file_name)).unwrap();
         f.set_len(m.size_bytes).unwrap();

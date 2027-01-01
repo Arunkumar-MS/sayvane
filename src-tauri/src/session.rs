@@ -12,6 +12,7 @@ use crate::db::{DictationRow, JournalRow};
 use crate::gesture::GestureAction;
 use crate::insertion::{self, Target};
 use crate::ipc_types::*;
+use crate::speech::tiny;
 use crate::speech::worker::{SpeechJob, LIVE_DEADLINE};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -332,7 +333,7 @@ impl Core {
             )
         };
         if let Some(job) = job {
-            self.speech.cancel(&job);
+            self.cancel_speech(&job);
         }
         if phase == SessionPhase::Recording {
             if let (Some(handle), Some(id)) = (handle, dictation_id) {
@@ -581,10 +582,15 @@ impl Core {
         } else {
             None
         };
+        // TinyASR comes first on this computer when it is switched on and has the language;
+        // Whisper then covers anything it can't do.
+        let tiny_plan = tiny::plan(snapshot, &self.packs);
         // Cloud mode keeps the local model as a fallback when the provider is unreachable
         // or out of quota.
-        let model_path = if cloud {
-            self.models.path_if_installed(&snapshot.model_id).unwrap_or_default()
+        let model_path = if cloud || tiny_plan.is_some() {
+            self.models
+                .path_if_installed(&snapshot.model_id)
+                .unwrap_or_default()
         } else {
             let Some(model_path) = self.models.path_if_installed(&snapshot.model_id) else {
                 let msg = "No speech model is installed. Install one in Settings; the recording is saved for Recover.";
@@ -617,8 +623,14 @@ impl Core {
         row.requested_task = enum_to_str(&snapshot.task);
         self.save_row(row);
         self.set_engine(EngineState::Busy, None);
-        let deadline = if file_profile { crate::speech::worker::FILE_DEADLINE } else { LIVE_DEADLINE };
-        let run_local = |model_path: std::path::PathBuf| {
+        let deadline = if file_profile {
+            crate::speech::worker::FILE_DEADLINE
+        } else {
+            LIVE_DEADLINE
+        };
+        let has_model = !model_path.as_os_str().is_empty();
+        let can_run_local = has_model || tiny_plan.is_some();
+        let run_local = || {
             let job = SpeechJob {
                 job_id: job_id.into(),
                 generation: gen,
@@ -627,10 +639,36 @@ impl Core {
                 options: speech_options(snapshot, file_profile),
                 deadline,
             };
-            self.speech.transcribe(&job)
+            if let Some(plan) = &tiny_plan {
+                match self.tiny.transcribe(&plan.job(&job)) {
+                    Err(e) if !e.is_canceled() && has_model => {
+                        log::info!(
+                            "TinyASR could not take this recording ({}); using Whisper",
+                            e.code
+                        );
+                    }
+                    other => {
+                        return (
+                            other,
+                            tiny::ENGINE_ID.to_string(),
+                            tiny::catalog().engine_version.clone(),
+                        )
+                    }
+                }
+            }
+            (
+                self.speech.transcribe(&job),
+                snapshot.model_id.clone(),
+                crate::speech::models::manifest().engine_version.clone(),
+            )
         };
-        let mut used_fallback = false;
-        let result = if let Some(profile) = &cloud_profile {
+        let cloud_engine = || {
+            (
+                snapshot.cloud_model.clone(),
+                format!("cloud:{}", snapshot.cloud_model),
+            )
+        };
+        let (result, model_id, revision) = if let Some(profile) = &cloud_profile {
             // Live dictation should not leave the user waiting on a stalled service.
             let cloud_deadline = if file_profile {
                 deadline
@@ -638,15 +676,20 @@ impl Core {
                 Duration::from_secs(30) + Duration::from_millis(row.duration_ms.max(0) as u64 / 10)
             };
             match self.cloud_transcribe(profile, snapshot, &work, cloud_deadline) {
-                Err(e) if cloud_fallback_code(&e.code) && !model_path.as_os_str().is_empty() && self.is_current(gen) => {
-                    log::info!("cloud transcription unavailable ({}); using the local model", e.code);
-                    used_fallback = true;
-                    run_local(model_path.clone())
+                Err(e) if cloud_fallback_code(&e.code) && can_run_local && self.is_current(gen) => {
+                    log::info!(
+                        "cloud transcription unavailable ({}); using this computer",
+                        e.code
+                    );
+                    run_local()
                 }
-                other => other,
+                other => {
+                    let (model, revision) = cloud_engine();
+                    (other, model, revision)
+                }
             }
         } else {
-            run_local(model_path)
+            run_local()
         };
         let _ = std::fs::remove_file(&work);
         self.set_engine(EngineState::Ready, None);
@@ -659,15 +702,13 @@ impl Core {
                 row.detected_language = r.language.clone();
                 row.segments_json = serde_json::to_string(&r.segments).ok();
                 row.raw_result_json = Some(r.raw.to_string());
-                if used_fallback {
-                    row.model_id = snapshot.model_id.clone();
-                }
-                row.model_revision = Some(if cloud && !used_fallback {
-                    format!("cloud:{}", snapshot.cloud_model)
+                row.model_id = model_id;
+                row.model_revision = Some(revision);
+                row.processing_state = if r.text.trim().is_empty() {
+                    ProcessingState::NoSpeech
                 } else {
-                    crate::speech::models::manifest().engine_version.clone()
-                });
-                row.processing_state = if r.text.trim().is_empty() { ProcessingState::NoSpeech } else { ProcessingState::Polishing };
+                    ProcessingState::Polishing
+                };
                 if row.processing_state == ProcessingState::NoSpeech {
                     row.error_code = None;
                     row.error_message = None;

@@ -2,13 +2,14 @@
 // and screenshots. Every command in commands.ts is served here with realistic data.
 // URL params: ?os=windows  ?setup=1 (missing access + model)  ?empty=1 (no history)
 //             ?state=idle|hover|starting|recording|handsfree|transcribing|polishing|result|result-warning|result-error
-//             ?page=home|history|settings  ?cloud=none (nothing connected) | on (Groq in use)
+//             ?page=home|history|settings  ?cloud=none (nothing connected) | on (Groq in use)  ?tiny=on (TinyASR with one pack)
 import type {
   AppEvent,
   AppSnapshot,
   AudioInput,
   ConnectionResult,
   CredentialStatus,
+  EngineComparison,
   EventEnvelope,
   HistoryEntry,
   ImportJob,
@@ -26,6 +27,7 @@ import type {
   Stats,
 } from "./types";
 import { EVENT_CHANNEL } from "./types";
+import tinyCatalog from "../../../models/tinyasr.json";
 
 const params = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
 const os = params.get("os") === "windows" ? "windows" : "macos";
@@ -208,12 +210,17 @@ function seedHistory(): HistoryEntry[] {
 function seedModels(): ModelInfo[] {
   const base = !setupMode;
   return [
-    { id: "tiny", label: "Fastest", description: "Lowest resource use. Good for quick notes on older machines.", sizeBytes: 77_691_713, multilingual: true, canTranslate: true, installed: false, isDefault: false, recommendedMinMemoryGb: 2, download: null },
-    { id: "base", label: "Balanced", description: "The recommended default — accurate and quick on every supported computer.", sizeBytes: 147_951_465, multilingual: true, canTranslate: true, installed: base, isDefault: true, recommendedMinMemoryGb: 4, download: null },
-    { id: "small", label: "More accurate", description: "Noticeably better with accents and jargon. Uses more memory.", sizeBytes: 487_601_967, multilingual: true, canTranslate: true, installed: false, isDefault: false, recommendedMinMemoryGb: 8, download: null },
-    { id: "large-v3-turbo", label: "High accuracy", description: "Best quality for long recordings and imports. Needs a recent computer.", sizeBytes: 1_624_555_275, multilingual: true, canTranslate: false, installed: false, isDefault: false, recommendedMinMemoryGb: 16, download: null },
-    { id: "tiny.en", label: "English fast", description: "English only. Very light and responsive.", sizeBytes: 77_704_715, multilingual: false, canTranslate: false, installed: false, isDefault: false, recommendedMinMemoryGb: 2, download: null },
+    { id: "tiny", label: "Fastest", description: "Lowest resource use. Good for quick notes on older machines.", sizeBytes: 77_691_713, multilingual: true, languages: [], canTranslate: true, installed: false, isDefault: false, recommendedMinMemoryGb: 2, download: null },
+    { id: "base", label: "Balanced", description: "The recommended default — accurate and quick on every supported computer.", sizeBytes: 147_951_465, multilingual: true, languages: [], canTranslate: true, installed: base, isDefault: true, recommendedMinMemoryGb: 4, download: null },
+    { id: "small", label: "More accurate", description: "Noticeably better with accents and jargon. Uses more memory.", sizeBytes: 487_601_967, multilingual: true, languages: [], canTranslate: true, installed: false, isDefault: false, recommendedMinMemoryGb: 8, download: null },
+    { id: "large-v3-turbo", label: "High accuracy", description: "Best quality for long recordings and imports. Needs a recent computer.", sizeBytes: 1_624_555_275, multilingual: true, languages: [], canTranslate: false, installed: false, isDefault: false, recommendedMinMemoryGb: 16, download: null },
+    { id: "tiny.en", label: "English fast", description: "English only. Very light and responsive.", sizeBytes: 77_704_715, multilingual: false, languages: [], canTranslate: false, installed: false, isDefault: false, recommendedMinMemoryGb: 2, download: null },
   ];
+}
+
+function seedPacks(): ModelInfo[] {
+  const installed = params.get("tiny") === "on" ? ["tinyasr-ta-te-kn-ml"] : [];
+  return tinyCatalog.packs.map((p) => ({ id: p.id, label: "", description: "", sizeBytes: p.sizeBytes, multilingual: false, languages: p.languages, canTranslate: false, installed: installed.includes(p.id), isDefault: false, recommendedMinMemoryGb: 0, download: null }));
 }
 
 const defaultShortcuts =
@@ -249,6 +256,7 @@ interface MockState {
   snapshot: AppSnapshot;
   history: HistoryEntry[];
   models: ModelInfo[];
+  packs: ModelInfo[];
   profiles: ProviderProfile[];
   creds: Record<string, CredentialStatus>;
 }
@@ -287,6 +295,7 @@ function mockModels(kind: ProviderProfile["kind"]): CloudModels {
 const state: MockState = {
   history: seedHistory(),
   models: seedModels(),
+  packs: seedPacks(),
   profiles: cloudMode === "none" ? [] : [mockProfile("groq")],
   creds: {
     p_groq: { profileId: "p_groq", bearerSaved: true, savedSecretHeaders: [], needsReconnect: false },
@@ -324,6 +333,7 @@ const state: MockState = {
       transcriptionEngine: cloudMode === "on" ? "cloud" : "local",
       cloudProfileId: cloudMode === "on" ? "p_groq" : null,
       cloudModel: "whisper-large-v3-turbo",
+      tinyasrEnabled: params.get("tiny") === "on",
       polishStyle: "clean",
       polishInstructions: "",
     },
@@ -532,7 +542,7 @@ const delay = <T>(v: T, ms = 60) => new Promise<T>((r) => setTimeout(() => r(v),
 const downloads = new Map<string, number>();
 
 function installModel(id: string) {
-  const m = state.models.find((x) => x.id === id);
+  const m = [...state.models, ...state.packs].find((x) => x.id === id);
   if (!m || m.installed || downloads.has(id)) return;
   m.download = { receivedBytes: 0, totalBytes: m.sizeBytes, state: "downloading", error: null };
   emit({ kind: "modelDownloadProgress", model: { ...m } });
@@ -684,6 +694,19 @@ export async function handleMockCommand(cmd: string, a: Record<string, unknown>)
 
     case "list_models":
       return delay(structuredClone(state.models));
+    case "list_language_packs":
+      return delay(structuredClone(state.packs));
+    case "compare_engines":
+      return delay<EngineComparison>(
+        {
+          recordedAt: new Date(Date.now() - 90_000).toISOString(),
+          audioSeconds: 6,
+          whisperModel: "base",
+          tinyasr: { text: "Let's move the review to Thursday at ten.", language: "en", seconds: 0.2, error: null },
+          whisper: { text: "Let's move the review to Thursday at 10.", language: "en", seconds: 0.9, error: null },
+        },
+        900,
+      );
     case "install_model":
       installModel(id);
       return delay(undefined);
@@ -691,7 +714,7 @@ export async function handleMockCommand(cmd: string, a: Record<string, unknown>)
       const t = downloads.get(id);
       if (t !== undefined) clearInterval(t);
       downloads.delete(id);
-      const m = state.models.find((x) => x.id === id);
+      const m = [...state.models, ...state.packs].find((x) => x.id === id);
       if (m) {
         m.download = null;
         emit({ kind: "modelDownloadProgress", model: { ...m } });
@@ -699,7 +722,7 @@ export async function handleMockCommand(cmd: string, a: Record<string, unknown>)
       return delay(undefined);
     }
     case "remove_model": {
-      const m = state.models.find((x) => x.id === id);
+      const m = [...state.models, ...state.packs].find((x) => x.id === id);
       if (m) {
         m.installed = false;
         emit({ kind: "modelDownloadProgress", model: { ...m } });
